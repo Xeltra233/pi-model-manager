@@ -293,6 +293,8 @@ Additional considerations:
 
 The TUI copy defaults to Simplified Chinese; press `L` on the dashboard to switch to English.
 
+Explicit Google `thinkingLevelMap` entries, including `xhigh` and levels disabled with `null`, survive loading, editing, and registration; unspecified extended levels retain conservative defaults. Optional `cost.imageOutput` values are preserved on save, and an absent value is not replaced with `0`.
+
 ## Local development
 
 ```bash

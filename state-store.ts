@@ -85,6 +85,7 @@ function readModelCost(model: ModelsJsonModelEntry): TokenCost {
 		cacheRead: readNonNegativeNumber(cost.cacheRead),
 		cacheWrite: readNonNegativeNumber(cost.cacheWrite),
 	};
+	if (cost.imageOutput !== undefined) stored.imageOutput = readNonNegativeNumber(cost.imageOutput);
 	const tiers = cost.tiers?.map(readCostTier).filter((tier): tier is TokenCostTier => Boolean(tier));
 	if (tiers && tiers.length > 0) stored.tiers = tiers;
 	return stored;

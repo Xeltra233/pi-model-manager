@@ -36,6 +36,7 @@ export interface TokenCost {
 	output: number;
 	cacheRead: number;
 	cacheWrite: number;
+	imageOutput?: number;
 	tiers?: TokenCostTier[];
 }
 

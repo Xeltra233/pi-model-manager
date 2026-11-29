@@ -297,6 +297,8 @@ ${ANTHROPIC_API_KEY}
 
 默认 TUI 文案为简体中文；可在主面板按 `L` 切换为 English。
 
+Google 模型的显式 `thinkingLevelMap`（包括 `xhigh` 和值为 `null` 的禁用档位）会在读取、编辑和注册时保留；未指定扩展档位时仍采用保守默认值。模型费用中的可选 `cost.imageOutput` 在保存时保留，未配置不会自动写成 `0`。
+
 ## 本地开发
 
 ```bash

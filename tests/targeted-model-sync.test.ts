@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { Provider } from "@earendil-works/pi-ai";
+import { createEmptyMetadata } from "../state-metadata-store.ts";
+import { buildStateDocumentFromModelsJson } from "../state-store.ts";
+import { reconcileProvider, unregisterManagedProvider } from "../provider-registrar.ts";
 import { renameModelInDoc, type ModelsJsonDocument } from "../models-json-manager.ts";
 import { buildModelFromDraft, createModelDraftFromStoredModel } from "../state-document.ts";
 import {
@@ -153,4 +157,83 @@ test("Provider 级同步不改写未列入目标集合的原生 Provider", () =>
 
 	const next = buildSynchronizedModelsDocument(state, source, [], ["managed"]);
 	assert.deepEqual(next.providers.external, externalBefore);
+});
+
+test("Google 模型读取、编辑、保存和注册保留显式思考档位", async () => {
+	const mappings = [
+		{ off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: null },
+		{ xhigh: "high", max: "high" },
+		{ minimal: "low", low: "medium", medium: "high", high: "xhigh", xhigh: "max" },
+	];
+	for (const thinkingLevelMap of mappings) {
+		const source: ModelsJsonDocument = { providers: { managed: {
+			api: "google-generative-ai", baseUrl: "https://example.test/v1beta", apiKey: "fixture-key",
+			models: [{ ...createModel("gemini-4-hydrogen"), reasoning: true, thinkingLevelMap }],
+		} } };
+		const before = structuredClone(source);
+		const metadata = createEmptyMetadata();
+		metadata.managedProviderIds = ["managed"];
+		const state = await buildStateDocumentFromModelsJson(source, metadata);
+		const provider = state.providers.managed!;
+		const model = provider.models[0]!;
+		const draft = createModelDraftFromStoredModel("managed", provider, model);
+		draft.modelName = "Renamed display name";
+		provider.models[0] = buildModelFromDraft(model, draft);
+		const saved = buildModelsDocumentWithSynchronizedModel(state, source, "managed", model.id);
+		const providerSaved = buildSynchronizedModelsDocument(state, source);
+		let registered: Provider | undefined;
+		const pi = { registerProvider: (value: Provider) => { registered = value; }, unregisterProvider() {} } as never;
+		try {
+			await reconcileProvider(pi, "managed", provider);
+			const expected = { minimal: "minimal", low: "low", medium: "medium", high: "high", xhigh: null, max: null, ...thinkingLevelMap };
+			assert.deepEqual(model.thinkingLevelMap, expected);
+			assert.deepEqual(saved.providers.managed!.models![0]!.thinkingLevelMap, expected);
+			assert.deepEqual(providerSaved.providers.managed!.models![0]!.thinkingLevelMap, expected);
+			assert.deepEqual(registered!.getModels()[0]!.thinkingLevelMap, expected);
+			assert.equal(saved.providers.managed!.models![0]!.name, "Renamed display name");
+			assert.deepEqual(source, before);
+		} finally {
+			unregisterManagedProvider(pi, "managed");
+		}
+	}
+});
+
+test("图片输出单价在读取、编辑、保存、重读和注册中保真", async () => {
+	for (const imageOutput of [12.5, 0, undefined]) {
+		const cost = {
+			input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.2,
+			...(imageOutput === undefined ? {} : { imageOutput }),
+			tiers: [{ inputTokensAbove: 200_000, input: 3, output: 4, cacheRead: 0.3, cacheWrite: 0.4 }],
+		};
+		const source: ModelsJsonDocument = { providers: { managed: {
+			api: "openai-responses", baseUrl: "https://example.test/v1", apiKey: "fixture-key",
+			models: [{ ...createModel("edited"), cost }],
+		} } };
+		const metadata = createEmptyMetadata();
+		metadata.managedProviderIds = ["managed"];
+		const state = await buildStateDocumentFromModelsJson(source, metadata);
+		const provider = state.providers.managed!;
+		const model = provider.models[0]!;
+		assert.deepEqual(model.cost, cost);
+		const draft = createModelDraftFromStoredModel("managed", provider, model);
+		draft.modelName = "Updated";
+		provider.models[0] = buildModelFromDraft(model, draft);
+		for (const saved of [
+			buildModelsDocumentWithSynchronizedModel(state, source, "managed", model.id),
+			buildSynchronizedModelsDocument(state, source),
+		]) {
+			assert.deepEqual(saved.providers.managed!.models![0]!.cost, cost);
+			assert.equal(saved.providers.managed!.models![0]!.name, "Updated");
+			const reloaded = await buildStateDocumentFromModelsJson(saved, metadata);
+			assert.deepEqual(reloaded.providers.managed!.models[0]!.cost, cost);
+		}
+		let registered: Provider | undefined;
+		const pi = { registerProvider: (value: Provider) => { registered = value; }, unregisterProvider() {} } as never;
+		try {
+			await reconcileProvider(pi, "managed", provider);
+			assert.deepEqual(registered!.getModels()[0]!.cost, cost);
+		} finally {
+			unregisterManagedProvider(pi, "managed");
+		}
+	}
 });

@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import test from "node:test";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { Context } from "@earendil-works/pi-ai";
+import { isObjectRecord } from "../common.ts";
 import { reconcileProvider, unregisterManagedProvider } from "../provider-registrar.ts";
 import { closeLocalProxyServer } from "../local-proxy-service.ts";
 import { createProviderTransport } from "../provider-transport.ts";
@@ -13,7 +15,7 @@ import { buildSynchronizedModelsDocument } from "../models-json-sync.ts";
 
 const realRuntime = process.env.PI_MODEL_MANAGER_REAL_RUNTIME === "1";
 const emptyCredentials = { async read() {}, async list() { return []; }, async modify() {}, async delete() {} };
-const context = {
+const context: Context = {
 	systemPrompt: "Follow the test system instructions.",
 	messages: [{ role: "user", content: "hello", timestamp: 1 }],
 	tools: [{ name: "lookup", description: "Look up a value", parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] } }],
@@ -100,13 +102,17 @@ test("真实 Pi：四协议代理前后端点、业务头、payload 和 SSE 结�
 			const id = `wire-${api}`;
 			const hostname = api === "openai-completions" ? "api.deepseek.com" : "gateway.invalid";
 			const config = provider(api, `http://${hostname}/xxx`);
+			if (api === "google-generative-ai") {
+				config.models[0]!.id = "gemini-4-hydrogen";
+				config.models[0]!.thinkingLevelMap = { off: null, minimal: null, xhigh: "xhigh", max: null };
+			}
 			const untouched = structuredClone(config);
 			const results: unknown[] = [];
 			for (const enabled of [false, true]) {
 				await reconcileProvider(pi, id, { ...config, httpProxyEnabled: enabled, httpProxyUrl: localUrl });
 				const model = runtime.getModel(id, config.models[0]!.id)!;
 				assert.equal(model.baseUrl, config.baseUrl);
-				const result = await runtime.streamSimple(model, context as any, { reasoning: "high", maxTokens: 12000 }).result();
+				const result = await runtime.streamSimple(model, context, { reasoning: api === "google-generative-ai" ? "xhigh" : "high", maxTokens: 12000 }).result();
 				assert.equal(result.stopReason, "stop", `${api}, proxy=${enabled}: ${result.errorMessage}; ${serverErrors.join("\n")}`);
 				assert.equal(result.content.filter((block: any) => block.type === "text").map((block: any) => block.text).join(""), "ok");
 				results.push(captured.at(-1));
@@ -118,6 +124,12 @@ test("真实 Pi：四协议代理前后端点、业务头、payload 和 SSE 结�
 			assert.equal(request.headers["x-test-client"], "user-value");
 			const path = new URL(request.url).pathname;
 			assert.ok(path.startsWith("/xxx/"), path);
+			if (api === "google-generative-ai") {
+				assert.ok(isObjectRecord(request.body));
+				assert.ok(isObjectRecord(request.body.generationConfig));
+				assert.ok(isObjectRecord(request.body.generationConfig.thinkingConfig));
+				assert.equal(request.body.generationConfig.thinkingConfig.thinkingLevel, "XHIGH");
+			}
 			if (api === "anthropic-messages") {
 				assert.equal(path, "/xxx/messages");
 				assert.equal(request.headers["anthropic-beta"], "user-beta,interleaved-thinking-2025-05-14");

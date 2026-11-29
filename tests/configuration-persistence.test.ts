@@ -98,6 +98,7 @@ test("恢复遇到事务外部内容时不覆盖任一文件并保留意图", as
 
 test("真实 Model 持久化事务只更新目标节点并刷新 registry", async () => {
 	const untouchedModel = { id: "untouched", untouchedExtension: { preserve: true } };
+	const editedCost = { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0, imageOutput: 12.5 };
 	const models = {
 		rootExtension: "preserve-root",
 		providers: {
@@ -108,7 +109,7 @@ test("真实 Model 持久化事务只更新目标节点并刷新 registry", asyn
 				providerExtension: "preserve-provider",
 				models: [
 					untouchedModel,
-					{ id: "edited", name: "Before", editedExtension: "preserve-model" },
+					{ id: "edited", name: "Before", editedExtension: "preserve-model", cost: editedCost },
 				],
 			},
 			external: {
@@ -151,6 +152,8 @@ test("真实 Model 持久化事务只更新目标节点并刷新 registry", asyn
 	assert.deepEqual(saved.providers.managed.models[0], untouchedModel);
 	assert.equal(saved.providers.managed.models[1].name, "After");
 	assert.equal(saved.providers.managed.models[1].editedExtension, "preserve-model");
+	assert.deepEqual(saved.providers.managed.models[1].cost, editedCost);
+	assert.equal((await readState()).providers.managed!.models[1]!.cost.imageOutput, 12.5);
 	assert.equal(saved.providers.managed.piModelManager.managed, true);
 	assert.deepEqual(saved.providers.external, models.providers.external);
 	assert.equal(saved.rootExtension, "preserve-root");
@@ -196,7 +199,7 @@ test("v1 legacy Provider 会在任意配置保存时迁入 models.json", async (
 					input: ["text"],
 					contextWindow: 16_000,
 					maxTokens: 4_000,
-					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, imageOutput: 0 },
 				}],
 			},
 		},
@@ -215,11 +218,13 @@ test("v1 legacy Provider 会在任意配置保存时迁入 models.json", async (
 
 	const models = JSON.parse(await readFile(MODELS_JSON_PATH, "utf8"));
 	assert.equal(models.providers.legacy.models[0].id, "legacy-model");
+	assert.equal(models.providers.legacy.models[0].cost.imageOutput, 0);
 	assert.equal(models.providers.legacy.piModelManager.managed, true);
 	assert.equal(JSON.parse(await readFile(STATE_PATH, "utf8")).version, 5);
 	const state = await readState();
 	assert.equal(state.providers.legacy?.managed, true);
 	assert.equal(state.providers.legacy?.models[0]?.id, "legacy-model");
+	assert.equal(state.providers.legacy?.models[0]?.cost.imageOutput, 0);
 });
 
 test("baseUrl 迁移只挑受管理且确实需要归一化的接入", () => {

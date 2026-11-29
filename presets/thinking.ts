@@ -17,7 +17,7 @@ const OPENAI_THINKING_LEVEL_MAP: ThinkingLevelMap = {
 	max: "max",
 };
 
-// [喵喵喵]: Gemini 原生 ThinkingLevel 只有 MINIMAL/LOW/MEDIUM/HIGH；pi 的 xhigh/max 必须显式禁用。(2026-07-10)
+// 未指定模型能力时保守禁用扩展档位；显式映射（含 null）优先于协议默认值。
 const GOOGLE_GENERATIVE_AI_THINKING_LEVEL_MAP: ThinkingLevelMap = {
 	minimal: "minimal",
 	low: "low",
@@ -43,16 +43,6 @@ function buildThinkingLevelMap(api: ApiKind, reasoning: boolean): ThinkingLevelM
 	return { ...EXTENDED_THINKING_LEVEL_MAP };
 }
 
-function applyProtocolThinkingLevelLimits(
-	api: ApiKind,
-	thinkingLevelMap: ThinkingLevelMap | undefined,
-): ThinkingLevelMap | undefined {
-	if (api === "google-generative-ai") {
-		return { ...(thinkingLevelMap ?? {}), ...GOOGLE_GENERATIVE_AI_THINKING_LEVEL_MAP };
-	}
-	if (!thinkingLevelMap) return undefined;
-	return { ...EXTENDED_THINKING_LEVEL_MAP, ...thinkingLevelMap };
-}
 
 function mergeThinkingLevelMap(
 	defaultMap: ThinkingLevelMap | undefined,
@@ -70,9 +60,9 @@ export function normalizeThinkingLevelMap(
 ): ThinkingLevelMap | undefined {
 	if (!reasoning) return undefined;
 	const defaultMap = buildThinkingLevelMap(api, true);
-	const normalized = storedMap && isLegacyShiftedMaxLadder(storedMap)
+	const normalized = api !== "google-generative-ai" && storedMap && isLegacyShiftedMaxLadder(storedMap)
 		? defaultMap
-		: applyProtocolThinkingLevelLimits(api, mergeThinkingLevelMap(defaultMap, storedMap));
+		: mergeThinkingLevelMap(defaultMap, storedMap);
 	if (!normalized) return undefined;
 	// [喵喵喵]: Fable/Mythos 5、Opus 5.5、Sonnet 5.5 不能关闭思考；off=null 让 Pi 省掉
 	// thinking.type=disabled，否则这些模型会直接 400。

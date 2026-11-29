@@ -192,6 +192,11 @@ function readCost(record: Record<string, unknown>, key: string, path: string): T
 		if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) fail(`${path}.${key}.${field}`, t("必须是非负数字"));
 		cost[field] = amount;
 	}
+	if (value.imageOutput !== undefined) {
+		const amount = value.imageOutput;
+		if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) fail(`${path}.${key}.imageOutput`, t("必须是非负数字"));
+		cost.imageOutput = amount;
+	}
 	return cost as TokenCost;
 }
 
