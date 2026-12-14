@@ -82,15 +82,32 @@ export function mergeModelRequestHeaders(
 	return hasStringRecordEntries(merged) ? merged : undefined;
 }
 
+function isStaleCodexManagedHeader(name: string, value: string): boolean {
+	const key = name.toLowerCase();
+	if (key === "originator") return /^(?:codex-tui|codex_cli_rs)$/i.test(value);
+	if (key === "user-agent") return /^(?:codex-tui|codex_cli_rs)\//i.test(value);
+	if (key.startsWith("x-codex-")) return true;
+	return false;
+}
+
 /** 读取 models.json 时剥离当前 profile 管理的字段，避免把生成值误当作用户原生 headers。 */
 export function stripManagedClientHeaders(
 	storedHeaders: Record<string, string> | undefined,
 	profileHeaders: Record<string, string> | undefined,
+	profileContext?: { profile: ClientHeaderProfileId; api: ApiKind },
 ): Record<string, string> | undefined {
 	const nativeHeaders = cloneStringRecord(storedHeaders);
 	for (const [name, value] of Object.entries(profileHeaders ?? {})) {
 		for (const [storedName, storedValue] of Object.entries(nativeHeaders)) {
 			if (storedName.toLowerCase() === name.toLowerCase() && storedValue === value) delete nativeHeaders[storedName];
+		}
+	}
+	// 插件升级后内置 Codex 指纹会变化（如 UA 版本号）；旧版本写进 models.json 的值
+	// 不能继续被当成“用户原生覆盖”，否则会永久压住新模板。只清理明确的 Codex 生成形态，
+	// 用户自定义的其他同名请求头仍保留覆盖语义。
+	if (profileContext && resolveClientHeaderProfile(profileContext.profile, profileContext.api) === "codex-cli") {
+		for (const [storedName, storedValue] of Object.entries(nativeHeaders)) {
+			if (isStaleCodexManagedHeader(storedName, storedValue)) delete nativeHeaders[storedName];
 		}
 	}
 	return hasStringRecordEntries(nativeHeaders) ? nativeHeaders : undefined;

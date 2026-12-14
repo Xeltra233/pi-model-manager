@@ -9,7 +9,7 @@
 //   - builtInProviderIds 由调用方传入，校验“接入 ID 不与 pi 内置 id 冲突”
 //     （由调用方从 catalog 边界传入，避免本纯函数模块依赖 Pi 运行时 API）
 
-import { cloneJson, cloneStringRecord, hasStringRecordEntries, trimOrFallback } from "./common.ts";
+import { cloneJson, cloneStringRecord, hasStringRecordEntries, stringifyJson, trimOrFallback } from "./common.ts";
 import {
 	applyAnthropicThinkingCompat,
 	isAnthropicThinkingDisabledRejected,
@@ -555,6 +555,60 @@ export function upsertRequestHeaderProfileInDocument(
 	};
 	return next;
 }
+// [喵喵喵]: models.json 里冻结的 model.headers 会整体覆盖注册时生成的请求头；插件升级后
+// 内置 Codex 指纹变化时，必须在启动期把旧 headers 回写到 models.json，否则要手动重新保存。
+export interface ClientHeaderConvergenceTarget {
+	providerId: string;
+	modelIds: string[];
+}
+
+function readHeaderRecord(value: unknown): Record<string, unknown> | undefined {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+	const record = value as Record<string, unknown>;
+	return Object.keys(record).length > 0 ? record : undefined;
+}
+
+function headerRecordsEqual(
+	a: Record<string, unknown> | undefined,
+	b: Record<string, unknown> | undefined,
+): boolean {
+	const left = Object.entries(a ?? {});
+	const right = Object.entries(b ?? {});
+	if (left.length !== right.length) return false;
+	const map = new Map(right.map(([key, value]) => [key.toLowerCase(), value]));
+	return left.every(([key, value]) => {
+		const other = map.get(key.toLowerCase());
+		if (typeof value === "object" && value !== null) return stringifyJson(value) === stringifyJson(other);
+		return String(other ?? "") === String(value);
+	});
+}
+
+export function findProvidersNeedingClientHeaderConvergence(
+	document: StateDocument,
+	source: { providers?: Record<string, { models?: ReadonlyArray<{ id?: unknown; headers?: unknown }> } | undefined> },
+	expectedFor: (provider: StoredProvider, model: StoredModel) => { headers?: Record<string, string> } | undefined,
+): ClientHeaderConvergenceTarget[] {
+	const targets: ClientHeaderConvergenceTarget[] = [];
+	for (const [providerId, provider] of Object.entries(document.providers)) {
+		if (!provider.managed) continue;
+		const sourceModels = new Map(
+			(source.providers?.[providerId]?.models ?? [])
+				.filter((model): model is { id: string; headers?: unknown } => typeof model.id === "string")
+				.map((model) => [model.id, model]),
+		);
+		const modelIds = provider.models
+			.filter((model) => {
+				const expected = expectedFor(provider, model);
+				if (!expected) return false;
+				const sourceModel = sourceModels.get(model.id);
+				return !headerRecordsEqual(expected.headers, readHeaderRecord(sourceModel?.headers));
+			})
+			.map((model) => model.id);
+		if (modelIds.length > 0) targets.push({ providerId, modelIds });
+	}
+	return targets;
+}
+
 // [喵喵喵]: 早期版本只在注册时补全 baseUrl，models.json 里留下的是半成品（如 openai 缺 /v1）。
 // 插件未加载时 pi 会回落到 models.json 直接请求，因此需要把存量值一次性归一化。
 // 只处理受管理接入；原生接入的 baseUrl 不是本插件写的，不能代为改写。

@@ -17,12 +17,13 @@ import { resetClaudeCodeMetadataSession } from "./claude-code-compat.ts";
 import {
 	findAnthropicThinkingNormalizationTargets,
 	findProvidersNeedingBaseUrlNormalization,
+	findProvidersNeedingClientHeaderConvergence,
 	normalizeAnthropicThinkingInDocument,
 	normalizeProviderBaseUrlsInDocument,
 } from "./state-document.ts";
 import { readModelsJsonSnapshot } from "./models-json-manager.ts";
 import { closeLocalProxyServer } from "./local-proxy-service.ts";
-import { registerAllFromState, registerCatalogFromState } from "./provider-registrar.ts";
+import { buildModelRequestHeaders, registerAllFromState, registerCatalogFromState } from "./provider-registrar.ts";
 import { createRequestPipeline } from "./request-pipeline.ts";
 import { createEmptyState, readState } from "./state-store.ts";
 import { runDashboard } from "./tui/dashboard.ts";
@@ -107,6 +108,32 @@ export default async function modelManagerExtension(pi: ExtensionAPI): Promise<v
 				}));
 				alignedThinkingModelIds = thinkingTargets.flatMap((target) =>
 					target.modelIds.map((modelId) => `${target.providerId}/${modelId}`));
+			}
+			// [喵喵喵]: models.json 里冻结的 model.headers 会覆盖 profile 生成的请求头；
+			// 插件升级后旧 Codex 指纹不能等用户重新保存，启动时自动收敛并刷新当前 runtime。
+			const headerTargets = findProvidersNeedingClientHeaderConvergence(
+				currentState,
+				(await readModelsJsonSnapshot()).document,
+				(provider, model) => ({
+					headers: buildModelRequestHeaders(
+						provider,
+						model,
+						currentState.requestHeaderProfiles,
+						currentState.clientHeaderCaptures,
+					),
+				}),
+			);
+			if (headerTargets.length > 0) {
+				const providerIds = headerTargets.map((target) => target.providerId);
+				await persistManagedConfiguration(ctx, (latest) => ({
+					document: latest,
+					changedProviderIds: providerIds,
+					removedProviderIds: [],
+				}));
+				const refreshedState = await readState();
+				for (const warning of await registerAllFromState(pi, refreshedState)) {
+					transportErrors.push(t("激活模型接入失败：{warning}", { warning }));
+				}
 			}
 		} catch (error) {
 			configurationBlocked = true;

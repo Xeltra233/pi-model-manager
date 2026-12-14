@@ -133,7 +133,7 @@ function buildStoredModelFromModelsJson(
 		)
 		: undefined;
 	const nativeHeaders = managed
-		? stripManagedClientHeaders(model.headers, profileHeaders)
+		? stripManagedClientHeaders(model.headers, profileHeaders, { profile: clientHeaderProfile, api: effectiveApi })
 		: cloneStringRecord(model.headers);
 	const stored: StoredModel = {
 		id: model.id,
