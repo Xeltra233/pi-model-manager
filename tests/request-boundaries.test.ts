@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import test, { after } from "node:test";
+import {
+	buildCodexUserAgent,
+	createCodexUuidV7,
+	getCodexSessionIdentity,
+	getCodexTerminalToken,
+	resetCodexSessionIdentity,
+	withCodexSessionHeaders,
+} from "../presets/codex-client-identity.ts";
 import { getClientHeadersForProfile, mergeModelRequestHeaders } from "../presets/client-headers.ts";
 import type { StoredModel, StoredProvider } from "../types.ts";
 
@@ -34,13 +42,57 @@ test("自定义 beta 保留原值，显式字段覆盖内置模板且同名头�
 	assert.deepEqual(mergeModelRequestHeaders({ "X-Test": "default" }, { "x-test": "explicit" }), { "x-test": "explicit" });
 });
 
-test("Codex 推荐身份头匹配最新 TUI 标识且不伪造会话元数据", () => {
+test("Codex 推荐身份头按官方推导规则生成 UA，会话标识由传输层按请求补齐", () => {
 	const headers = getClientHeadersForProfile("recommended", "openai-responses", {});
 	assert.deepEqual(headers, {
 		originator: "codex-tui",
-		"user-agent": "codex-tui/0.177.4 (Windows 10.0.26200; x86_64) unknown (codex-tui; 0.177.4)",
+		"user-agent": buildCodexUserAgent(),
+		"x-codex-exclude": "tools,usage.attribution",
+		"x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
 		"x-codex-beta-features": "remote_compaction_v2",
 	});
+	assert.equal(headers?.["session-id"], undefined, "静态模板不携带会话标识");
+});
+
+test("Codex UA 按 terminal-detection 顺序解析终端 token 并规范化非法字符", () => {
+	const base = { TERM: "xterm-256color" };
+	assert.equal(getCodexTerminalToken({ ...base, TERM_PROGRAM: "tmux", TERM_PROGRAM_VERSION: "3.4" }), "xterm-256color", "tmux 不算终端身份");
+	assert.equal(getCodexTerminalToken({ TERM_PROGRAM: "WezTerm", TERM_PROGRAM_VERSION: "20240203-110809" }), "WezTerm/20240203-110809");
+	assert.equal(getCodexTerminalToken({ ...base, WT_SESSION: "id" }), "WindowsTerminal");
+	assert.equal(getCodexTerminalToken({ ...base, WEZTERM_VERSION: "1.2.3" }), "WezTerm/1.2.3");
+	assert.equal(getCodexTerminalToken({ ...base, KITTY_WINDOW_ID: "1" }), "kitty");
+	assert.equal(getCodexTerminalToken({ ...base, VTE_VERSION: "7400" }), "VTE/7400");
+	assert.equal(getCodexTerminalToken({ ...base, TERM_PROGRAM: "my terminal", TERM_PROGRAM_VERSION: "1.0 beta" }), "my_terminal/1.0_beta");
+	assert.equal(getCodexTerminalToken({}), "unknown");
+	assert.match(buildCodexUserAgent(), /^codex-tui\/0\.177\.4 \([^;()]+; [^()]+\) \S+ \(codex-tui; 0\.177\.4\)$/);
+});
+
+test("Codex 会话标识为时间有序 UUIDv7 且同一进程内稳定", () => {
+	resetCodexSessionIdentity();
+	const first = getCodexSessionIdentity();
+	const second = getCodexSessionIdentity();
+	assert.deepEqual(first, second);
+	const uuidV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+	for (const value of [first.sessionId, first.threadId, first.windowId]) assert.match(value, uuidV7);
+	assert.equal(new Set([first.sessionId, first.threadId, first.windowId]).size, 3);
+	assert.ok(createCodexUuidV7(1000) < createCodexUuidV7(2000), "时间戳前导保证单调");
+	assert.notEqual(createCodexUuidV7(1000), createCodexUuidV7(1000));
+});
+
+test("withCodexSessionHeaders 只补齐 Codex 身份缺失的会话头", () => {
+	const identity = getCodexSessionIdentity();
+	const filled = withCodexSessionHeaders({ originator: "codex-tui", "user-agent": "ua" })!;
+	assert.equal(filled["session-id"], identity.sessionId);
+	assert.equal(filled["thread-id"], identity.threadId);
+	assert.equal(filled["x-client-request-id"], identity.threadId);
+	assert.equal(filled["x-codex-window-id"], identity.windowId);
+	const explicit = withCodexSessionHeaders({ originator: "codex-tui", "Thread-Id": "caller-thread", "x-codex-window-id": "caller-window" })!;
+	assert.equal(explicit["x-client-request-id"], "caller-thread");
+	assert.equal(explicit["x-codex-window-id"], "caller-window");
+	assert.equal(explicit["session-id"], identity.sessionId);
+	const other = { originator: "my-gateway", "user-agent": "ua" };
+	assert.equal(withCodexSessionHeaders(other), other, "非 Codex 身份不注入");
+	assert.equal(withCodexSessionHeaders(undefined), undefined);
 });
 
 async function seed(managed: boolean) {

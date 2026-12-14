@@ -239,13 +239,12 @@ Model capabilities include:
 | Codex | Uses the built-in Codex TUI compatibility headers |
 | Custom | Uses a reusable JSON header set created in the header-profile panel |
 
-The current built-in values were derived from real client requests with authentication fields removed:
+The current built-in values contain no authentication material: Claude Code comes from a sanitized real client request, and Codex is derived locally from official source rules.
 
 - Claude Code `2.1.278`
-- Codex TUI `0.177.4` (only the User-Agent version is aligned with the latest official release; OS, architecture, terminal, and beta values remain from the existing template)
+- Codex TUI `0.177.4`: the User-Agent is derived on the local machine from openai/codex `rust-v0.177.4` source rules (OS version, architecture, terminal detection, app-server suffix), and the profile also carries `x-codex-exclude`, `x-codex-exclude-stream-fields`, and `x-codex-beta-features`. Model requests additionally receive four process-scoped UUIDv7 session identifiers: `session-id`, `thread-id`, `x-client-request-id`, and `x-codex-window-id`; model-list requests and requests that do not use the Codex identity do not carry them.
 
-These headers only help API gateways that require a recognized client identity; they do not replace an API key. The official Codex client also sends installation-, thread/window-, and turn-scoped metadata; this extension has no matching Codex lifecycle, so it does not fabricate or replay those identifiers across sessions. The public repository and npm package contain **no request-capture tooling, user captures, authentication headers, or machine-local state**. Disable identity headers or create a custom profile if a built-in profile does not fit your endpoint.
-
+These headers only help API gateways that require a recognized client identity; they do not replace an API key. The official Codex client also sends installation-scoped, turn-scoped, and attestation metadata; this extension has no matching Codex lifecycle, so it does not fabricate those fields and does not persist session identifiers — they are regenerated when the process restarts. The public repository and npm package contain **no request-capture tooling, user captures, authentication headers, or machine-local state**. Disable identity headers or create a custom profile if a built-in profile does not fit your endpoint.
 Custom profiles reject authentication-related sensitive headers. Put authentication material in the provider's API-key setting instead.
 
 Explicit native headers override built-in templates; selecting a custom profile gives its values final priority. Header names are merged case-insensitively. Custom `anthropic-beta` lists are preserved in full, including when Adaptive Thinking is enabled.

@@ -243,13 +243,12 @@ Anthropic 标准端点在写入 `models.json` 时转换为 Pi 原生 SDK 所需�
 | Codex | 使用内置 Codex TUI 兼容请求头 |
 | 自定义 | 使用在请求头面板中创建的可复用 JSON 请求头集合 |
 
-当前内置值来自真实客户端请求并已移除认证信息：
+当前内置值不含认证信息：Claude Code 来自真实客户端请求脱敏，Codex 由官方源码规则在本机推导。
 
 - Claude Code `2.1.278`
-- Codex TUI `0.177.4`（仅 User-Agent 版本字段对齐官方最新发行版；OS、架构、终端和 beta 标记仍沿用原内置模板）
+- Codex TUI `0.177.4`：按 openai/codex `rust-v0.177.4` 的源码规则在本机推导 User-Agent（系统版本、架构、终端探测、app-server 后缀），并附带 `x-codex-exclude`、`x-codex-exclude-stream-fields` 与 `x-codex-beta-features`。模型请求还会补齐 `session-id`、`thread-id`、`x-client-request-id`、`x-codex-window-id` 四个进程级 UUIDv7 会话标识；模型列表请求和未使用 Codex 身份的请求不会带这些标识。
 
-这些值只用于兼容需要识别客户端身份的 API 中转，不代替 API key。Codex 官方还会发送安装、thread/window 和 turn 级动态元数据；扩展没有对应的 Codex 生命周期，不会伪造或跨会话复用这些标识。公开仓库和 npm 包**不包含请求捕获工具、用户抓包、认证头或本机状态**。如果内置值不适合你的服务，请关闭身份头或创建自定义请求头。
-
+这些值只用于兼容需要识别客户端身份的 API 中转，不代替 API key。Codex 官方还会发送安装级、turn 级与证明类动态元数据；扩展没有对应的 Codex 生命周期，不会伪造这些字段，也不保存会话标识，重启进程即重新生成。公开仓库和 npm 包**不包含请求捕获工具、用户抓包、认证头或本机状态**。如果内置值不适合你的服务，请关闭身份头或创建自定义请求头。
 自定义请求头会拒绝认证类敏感字段；认证信息应放在接入的 API key 配置中。
 
 显式原生请求头覆盖内置模板；选择自定义请求头时，自定义值拥有最终优先级。同名字段按大小写不敏感方式合并。自定义 `anthropic-beta` 清单完整保留，Adaptive Thinking 不会修改它。

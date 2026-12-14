@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import test from "node:test";
+import { buildCodexUserAgent } from "../presets/codex-client-identity.ts";
 import { fetchModelIds, type FetchModelIdsParams } from "../tui/model-list-fetch.ts";
 import { closeLocalProxyServer } from "../local-proxy-service.ts";
 import type { ApiKind } from "../types.ts";
@@ -71,7 +72,9 @@ test("真实 Pi：四协议发现保留端点和显式头，失败不猜地址�
 		assert.deepEqual(codexOutcome, { status: "loaded", modelIds: ["test-model"] });
 		const codexRequest = captured.at(-1)!;
 		assert.equal(codexRequest.headers.originator, "codex-tui");
-		assert.equal(codexRequest.headers["user-agent"], "codex-tui/0.177.4 (Windows 10.0.26200; x86_64) unknown (codex-tui; 0.177.4)");
+		assert.equal(codexRequest.headers["user-agent"], buildCodexUserAgent());
+		assert.equal(codexRequest.headers["x-codex-exclude"], "tools,usage.attribution");
+		assert.equal(codexRequest.headers["x-codex-exclude-stream-fields"], "delta.sequence_number,reasoning.added.encrypted_content");
 		assert.equal(codexRequest.headers["x-codex-beta-features"], "remote_compaction_v2");
 		api = "anthropic-messages";
 		for (status of [401, 404, 429, 503]) {

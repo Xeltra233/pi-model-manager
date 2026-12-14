@@ -5,6 +5,7 @@ import test from "node:test";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { Context } from "@earendil-works/pi-ai";
 import { isObjectRecord } from "../common.ts";
+import { buildCodexUserAgent } from "../presets/codex-client-identity.ts";
 import { reconcileProvider, unregisterManagedProvider } from "../provider-registrar.ts";
 import { closeLocalProxyServer } from "../local-proxy-service.ts";
 import { createProviderTransport } from "../provider-transport.ts";
@@ -154,8 +155,16 @@ test("真实 Pi：四协议代理前后端点、业务头、payload 和 SSE 结�
 		assert.equal(codexResult.stopReason, "stop", codexResult.errorMessage);
 		const codexRequest = captured.at(-1)!;
 		assert.equal(codexRequest.headers.originator, "codex-tui");
-		assert.equal(codexRequest.headers["user-agent"], "codex-tui/0.177.4 (Windows 10.0.26200; x86_64) unknown (codex-tui; 0.177.4)");
+		assert.equal(codexRequest.headers["user-agent"], buildCodexUserAgent());
+		assert.equal(codexRequest.headers["x-codex-exclude"], "tools,usage.attribution");
+		assert.equal(codexRequest.headers["x-codex-exclude-stream-fields"], "delta.sequence_number,reasoning.added.encrypted_content");
 		assert.equal(codexRequest.headers["x-codex-beta-features"], "remote_compaction_v2");
+		const uuidV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+		assert.match(codexRequest.headers["session-id"], uuidV7);
+		assert.match(codexRequest.headers["thread-id"], uuidV7);
+		assert.match(codexRequest.headers["x-codex-window-id"], uuidV7);
+		assert.equal(codexRequest.headers["x-client-request-id"], codexRequest.headers["thread-id"]);
+		assert.notEqual(codexRequest.headers["thread-id"], codexRequest.headers["session-id"]);
 		unregisterManagedProvider(pi, codexId);
 		assert.equal(captured.length, 9);
 	} finally {
