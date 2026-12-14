@@ -61,6 +61,18 @@ test("真实 Pi：四协议发现保留端点和显式头，失败不猜地址�
 			if (api === "anthropic-messages") assert.equal(request.headers["x-api-key"], "fake-gateway-key");
 			if (api === "google-generative-ai") assert.equal(request.headers["x-goog-api-key"], "fake-gateway-key");
 		}
+		api = "openai-responses";
+		const codexOutcome = await fetchModelIds({
+			...params,
+			api,
+			clientHeaderProfile: "codex-cli",
+			customClientHeaders: {},
+		});
+		assert.deepEqual(codexOutcome, { status: "loaded", modelIds: ["test-model"] });
+		const codexRequest = captured.at(-1)!;
+		assert.equal(codexRequest.headers.originator, "codex-tui");
+		assert.equal(codexRequest.headers["user-agent"], "codex-tui/0.177.4 (Windows 10.0.26200; x86_64) unknown (codex-tui; 0.177.4)");
+		assert.equal(codexRequest.headers["x-codex-beta-features"], "remote_compaction_v2");
 		api = "anthropic-messages";
 		for (status of [401, 404, 429, 503]) {
 			const before = captured.length;

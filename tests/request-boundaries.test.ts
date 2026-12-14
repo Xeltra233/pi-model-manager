@@ -34,6 +34,15 @@ test("自定义 beta 保留原值，显式字段覆盖内置模板且同名头�
 	assert.deepEqual(mergeModelRequestHeaders({ "X-Test": "default" }, { "x-test": "explicit" }), { "x-test": "explicit" });
 });
 
+test("Codex 推荐身份头匹配最新 TUI 标识且不伪造会话元数据", () => {
+	const headers = getClientHeadersForProfile("recommended", "openai-responses", {});
+	assert.deepEqual(headers, {
+		originator: "codex-tui",
+		"user-agent": "codex-tui/0.177.4 (Windows 10.0.26200; x86_64) unknown (codex-tui; 0.177.4)",
+		"x-codex-beta-features": "remote_compaction_v2",
+	});
+});
+
 async function seed(managed: boolean) {
 	await mkdir(STATE_DIR, { recursive: true });
 	await writeFile(MODELS_JSON_PATH, JSON.stringify({ providers: { gateway: {

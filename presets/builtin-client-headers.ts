@@ -18,6 +18,6 @@ export const CLAUDE_CODE_CLIENT_HEADERS: Record<string, string> = {
 
 export const CODEX_CLI_CLIENT_HEADERS: Record<string, string> = {
 	"originator": "codex-tui",
-	"user-agent": "codex-tui/0.155.1 (Windows 10.0.26200; x86_64) unknown (codex-tui; 0.155.1)",
+	"user-agent": "codex-tui/0.177.4 (Windows 10.0.26200; x86_64) unknown (codex-tui; 0.177.4)",
 	"x-codex-beta-features": "remote_compaction_v2",
 };

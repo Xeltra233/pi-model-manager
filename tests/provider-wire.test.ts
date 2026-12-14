@@ -143,7 +143,21 @@ test("真实 Pi：四协议代理前后端点、业务头、payload 和 SSE 结�
 			}
 			unregisterManagedProvider(pi, id);
 		}
-		assert.equal(captured.length, 8);
+		api = "openai-responses";
+		const codexId = "wire-codex-responses";
+		const codexConfig = provider(api, "http://gateway.invalid/xxx");
+		codexConfig.clientHeaderProfile = "codex-cli";
+		codexConfig.customClientHeaders = {};
+		await reconcileProvider(pi, codexId, codexConfig);
+		const codexModel = runtime.getModel(codexId, codexConfig.models[0]!.id)!;
+		const codexResult = await runtime.streamSimple(codexModel, context).result();
+		assert.equal(codexResult.stopReason, "stop", codexResult.errorMessage);
+		const codexRequest = captured.at(-1)!;
+		assert.equal(codexRequest.headers.originator, "codex-tui");
+		assert.equal(codexRequest.headers["user-agent"], "codex-tui/0.177.4 (Windows 10.0.26200; x86_64) unknown (codex-tui; 0.177.4)");
+		assert.equal(codexRequest.headers["x-codex-beta-features"], "remote_compaction_v2");
+		unregisterManagedProvider(pi, codexId);
+		assert.equal(captured.length, 9);
 	} finally {
 		globalThis.fetch = originalFetch;
 		await closeLocalProxyServer();
