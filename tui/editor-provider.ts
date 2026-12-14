@@ -6,6 +6,7 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { hasStringRecordEntries } from "../common.ts";
 import { t } from "../i18n.ts";
+import { getClientHeaderProfileLabel, resolveClientHeaderProfile } from "../presets/client-headers.ts";
 import { switchProviderDraftApiPreset } from "../presets/providers.ts";
 import { redactUrlForDisplay } from "../sensitive-redaction.ts";
 import { resolveRuntimeBaseUrl } from "../runtime-base-url.ts";
@@ -81,6 +82,12 @@ function cycleOpenAIResponsesStreamCompletionMode(
 	return OPENAI_RESPONSES_STREAM_COMPLETION_MODE_ORDER[(index + offset + OPENAI_RESPONSES_STREAM_COMPLETION_MODE_ORDER.length) % OPENAI_RESPONSES_STREAM_COMPLETION_MODE_ORDER.length]!;
 }
 
+function formatHeaderLabel(api: ProviderDraft["api"], profile: ClientHeaderProfileId, label: string): string {
+	if (api !== "openai-responses" || resolveClientHeaderProfile(profile, api) !== "codex-cli") return label;
+	const codex = t("Codex · 自动补全 Codex 指纹（仅请求头）");
+	return profile === "recommended" ? `${getClientHeaderProfileLabel(profile)} → ${codex}` : codex;
+}
+
 function buildRows(
 	draft: ProviderDraft,
 	requestHeaderProfiles: Record<string, StoredRequestHeaderProfile>,
@@ -118,7 +125,7 @@ function buildRows(
 		{ id: "httpProxyUrl", label: t("代理地址"), value: draft.httpProxyEnabled ? redactUrlForDisplay(draft.httpProxyUrl || DEFAULT_PROVIDER_HTTP_PROXY_URL) : t("关闭时不使用") },
 		{ id: "apiKey", label: "API key", value: maskSecret(draft.apiKey) },
 		{ id: "authHeader", label: t("认证头"), value: draft.authHeader ? "Bearer" : t("默认") },
-		{ id: "clientHeaderProfile", label: t("请求头"), value: profileDisplay },
+		{ id: "clientHeaderProfile", label: t("请求头"), value: formatHeaderLabel(draft.api, draft.clientHeaderProfile, profileDisplay) },
 	);
 	return rows;
 }
@@ -147,7 +154,7 @@ async function editClientHeaderProfile(
 	requestHeaderProfiles: Record<string, StoredRequestHeaderProfile>,
 ): Promise<void> {
 	const choices = [
-		...getBuiltInProfileChoices().map((choice) => ({ id: choice.id as string, label: choice.label })),
+		...getBuiltInProfileChoices().map(({ id, label }) => ({ id, label: formatHeaderLabel(draft.api, id, label) })),
 		...Object.entries(requestHeaderProfiles)
 			.sort(([a], [b]) => a.localeCompare(b))
 			.map(([profileId, profile]) => ({

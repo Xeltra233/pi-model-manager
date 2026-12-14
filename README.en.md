@@ -72,7 +72,7 @@ Ctrl+S 保存并同步 models.json；不切换当前会话模型
   代理地址        关闭时不使用
   API key         $OPENAI_API_KEY
   认证头          默认
-  请求头          自动推荐（Auto→Codex）
+  请求头          自动推荐 → Codex · 自动补全 Codex 指纹（仅请求头）
 
 ↑↓ 选择   ←→ 切换选项   Enter 编辑   Ctrl+S 保存并同步   Esc 返回
 ────────────────────────────────────────────────────────────────────────────────────────
@@ -242,7 +242,7 @@ Model capabilities include:
 The current built-in values contain no authentication material: Claude Code comes from a sanitized real client request, and Codex is derived locally from official source rules.
 
 - Claude Code `2.1.278`
-- Codex TUI `0.177.4`: the User-Agent is derived on the local machine from openai/codex `rust-v0.177.4` source rules (OS version, architecture, terminal detection, app-server suffix), and the profile also carries `x-codex-exclude`, `x-codex-exclude-stream-fields`, and `x-codex-beta-features`. Model requests additionally receive four process-scoped UUIDv7 session identifiers: `session-id`, `thread-id`, `x-client-request-id`, and `x-codex-window-id`; model-list requests and requests that do not use the Codex identity do not carry them.
+- Codex TUI `0.177.4`: the User-Agent is derived on the local machine from openai/codex `rust-v0.177.4` source rules (OS version, architecture, terminal detection, app-server suffix), and the profile also carries `x-codex-exclude`, `x-codex-exclude-stream-fields`, and `x-codex-beta-features`. For OpenAI Responses, selecting Codex directly or via Recommended shows “Codex fingerprint: auto (headers only)” in the provider editor. Only Responses model requests using the Codex identity receive session headers. Chat Completions applies only the header template, and model-list requests do not receive session headers.
 
 These headers only help API gateways that require a recognized client identity; they do not replace an API key. The official Codex client also sends installation-scoped, turn-scoped, and attestation metadata; this extension has no matching Codex lifecycle, so it does not fabricate those fields and does not persist session identifiers — they are regenerated when the process restarts. The public repository and npm package contain **no request-capture tooling, user captures, authentication headers, or machine-local state**. Disable identity headers or create a custom profile if a built-in profile does not fit your endpoint.
 Custom profiles reject authentication-related sensitive headers. Put authentication material in the provider's API-key setting instead.
