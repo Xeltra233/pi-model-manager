@@ -23,6 +23,7 @@ import {
 } from "./state-document.ts";
 import { readModelsJsonSnapshot } from "./models-json-manager.ts";
 import { closeLocalProxyServer } from "./local-proxy-service.ts";
+import { closeProviderSockets } from "./provider-transport.ts";
 import { buildModelRequestHeaders, registerAllFromState, registerCatalogFromState } from "./provider-registrar.ts";
 import { createRequestPipeline } from "./request-pipeline.ts";
 import { createEmptyState, readState } from "./state-store.ts";
@@ -175,6 +176,7 @@ export default async function modelManagerExtension(pi: ExtensionAPI): Promise<v
 
 	pi.on("before_provider_request", async (event, ctx) => requestPipeline.transform(event.payload, ctx));
 	pi.on("session_shutdown", async () => {
+		closeProviderSockets();
 		await closeLocalProxyServer();
 	});
 

@@ -56,8 +56,12 @@ function describeAnthropicThinkingProtocol(draft: ModelDraft): string {
 	return forced ? t("关闭 · Legacy（模型强制）") : t("关闭 · Legacy");
 }
 
-function describeOpenAIServiceTier(draft: ModelDraft): string {
-	return draft.openAIServiceTier === "priority" ? t("开启 · priority") : t("关闭");
+function serviceTierChoices() {
+	return [
+		{ id: "disabled", tier: undefined, name: t("关闭"), label: t("关闭 — 不发送 service_tier（默认）") },
+		{ id: "priority", tier: "priority", name: "Fast · priority", label: t("Fast — priority，可能消耗加速额度") },
+		{ id: "ultrafast", tier: "ultrafast", name: "Ultra Fast", label: t("Ultra Fast — ultrafast，费用更高") },
+	] as const;
 }
 
 function describeClaudeCode1mContext(draft: ModelDraft): string {
@@ -71,8 +75,7 @@ function getIntegerFieldLabel(field: "contextWindow" | "maxTokens"): string {
 }
 
 
-// 开关字段在两个方向上都是取反，因此不看 direction；返回是否真的切换了字段。
-function applyHorizontalToggle(draft: ModelDraft, fieldId: string): boolean {
+function applyHorizontalToggle(draft: ModelDraft, fieldId: string, direction: "left" | "right"): boolean {
 	if (fieldId === "visionInput") {
 		draft.inputKinds = supportsVisionInput(draft.inputKinds) ? ["text"] : ["text", "image"];
 		return true;
@@ -91,7 +94,13 @@ function applyHorizontalToggle(draft: ModelDraft, fieldId: string): boolean {
 		return true;
 	}
 	if (fieldId === "openAIServiceTier") {
-		draft.openAIServiceTier = draft.openAIServiceTier === "priority" ? undefined : "priority";
+		const choices = serviceTierChoices();
+		const index = choices.findIndex((choice) => choice.tier === draft.openAIServiceTier);
+		draft.openAIServiceTier = choices[(index + (direction === "right" ? 1 : -1) + choices.length) % choices.length]!.tier;
+		return true;
+	}
+	if (fieldId === "preferWebsockets") {
+		draft.preferWebsockets = draft.preferWebsockets === false;
 		return true;
 	}
 	if (fieldId === "claudeCode1mContext") {
@@ -118,7 +127,9 @@ function buildRows(draft: ModelDraft): FieldRow[] {
 		});
 	}
 	if (shouldShowOpenAIServiceTier(draft)) {
-		rows.push({ id: "openAIServiceTier", label: "Fast mode", value: describeOpenAIServiceTier(draft), adjustable: true });
+		const tier = serviceTierChoices().find((choice) => choice.tier === draft.openAIServiceTier);
+		rows.push({ id: "openAIServiceTier", label: "Fast mode", value: tier?.name ?? t("关闭"), adjustable: true });
+		rows.push({ id: "preferWebsockets", label: "WebSocket", value: draft.preferWebsockets === false ? t("关闭") : t("开启 · 自动回退"), adjustable: true });
 	}
 	if (shouldShowClaudeCode1m(draft)) {
 		rows.push({
@@ -290,16 +301,16 @@ async function editField(
 		return;
 	}
 	if (fieldId === "openAIServiceTier") {
-		const choice = await showOptionPicker(
-			ctx,
-			"Fast mode",
-			[
-				{ id: "disabled", tier: undefined, label: t("关闭 — 不发送 service_tier（默认）") },
-				{ id: "priority", tier: "priority", label: t("开启 — service_tier=priority，可能消耗 Fast / priority 额度") },
-			] as const satisfies readonly { id: string; tier: ModelDraft["openAIServiceTier"]; label: string }[],
-			draft.openAIServiceTier === "priority" ? "priority" : "disabled",
-		);
+		const choice = await showOptionPicker(ctx, "Fast mode", serviceTierChoices(), draft.openAIServiceTier ?? "disabled");
 		if (choice) draft.openAIServiceTier = choice.tier;
+		return;
+	}
+	if (fieldId === "preferWebsockets") {
+		const choice = await showOptionPicker(ctx, "WebSocket", [
+			{ id: "enabled", label: t("开启 — 优先 WebSocket，握手失败时改用 HTTP") },
+			{ id: "disabled", label: t("关闭 — 仅使用 HTTP 流式传输") },
+		], draft.preferWebsockets === false ? "disabled" : "enabled");
+		if (choice) draft.preferWebsockets = choice.id === "enabled";
 		return;
 	}
 	if (fieldId === "preset1m") {
@@ -361,8 +372,8 @@ export async function editModel(
 					t("接入 {providerId} · API {api}", { providerId: draft.providerId, api: formatApiShort(draft.api) }),
 					t("Ctrl+S 保存并启用模型；不切换当前会话模型"),
 				],
-				onAdjust: (id) => {
-					if (!applyHorizontalToggle(draft, id)) return undefined;
+				onAdjust: (id, direction) => {
+					if (!applyHorizontalToggle(draft, id, direction)) return undefined;
 					return toMenuRows(buildRows(draft));
 				},
 				hints: [

@@ -5,6 +5,7 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { withCodexSessionHeaders } from "./presets/codex-client-identity.ts";
 import { mergeModelRequestHeaders } from "./presets/client-headers.ts";
 import { t } from "./i18n.ts";
+import { ResponsesSockets } from "./responses-websocket.ts";
 import { getProviderHttpProxyUrl, openTemporaryLocalProxyRoute } from "./local-proxy-service.ts";
 import { appendUrlPath, resolveRuntimeBaseUrl, validateRequestBaseUrl } from "./runtime-base-url.ts";
 import type { ApiKind, StoredProvider } from "./types.ts";
@@ -91,11 +92,22 @@ function wrapResponsesTerminalStream(response: Response): Response {
 	});
 }
 
+const connections = new Map<Provider, ResponsesSockets>();
+
+export function closeProviderSockets(provider?: Provider): void {
+	for (const [entry, sockets] of connections) {
+		if (provider && provider !== entry) continue;
+		sockets.close();
+		connections.delete(entry);
+	}
+}
+
 export function createProviderTransport(runtime: ModelRuntime, native: Provider, provider: StoredProvider): Provider {
 	const endpoints = new Map(provider.models.map((model) => {
 		const api = model.api ?? provider.api;
 		const baseUrl = resolveRuntimeBaseUrl(api as ApiKind, model.baseUrl ?? provider.baseUrl);
-		return [model.id, { api, baseUrl }];
+		const preferWebsockets = provider.managed && api === "openai-responses" && model.preferWebsockets !== false;
+		return [model.id, { api, baseUrl, preferWebsockets }];
 	}));
 	const proxyUrl = provider.httpProxyEnabled ? getProviderHttpProxyUrl(provider) : undefined;
 
@@ -136,7 +148,7 @@ export function createProviderTransport(runtime: ModelRuntime, native: Provider,
 			if (proxyUrl) throw new Error(t("该协议尚不支持接入级代理：{api}", { api: model.api }));
 			return stream(upstreamModel, context, options);
 		}
-		if (!proxyUrl
+		if (!proxyUrl && !endpoint.preferWebsockets
 			&& model.api !== "anthropic-messages"
 			&& !(model.api === "openai-responses" && provider.openAIResponsesStreamCompletionMode === "terminal-event")) {
 			return stream(upstreamModel, context, options);
@@ -153,6 +165,17 @@ export function createProviderTransport(runtime: ModelRuntime, native: Provider,
 				// [喵喵喵]: 仅替换 SDK 明确追加的端点路径，保留 beta 等请求参数，不对 URL 做全局 /v1 替换。
 				url.pathname = new URL(appendUrlPath(endpoint.baseUrl, "messages")).pathname;
 				request = new Request(url, request);
+			}
+			// Pi has already applied authentication, onPayload and model-specific headers.
+			if (endpoint.preferWebsockets && request.method === "POST" && request.url === appendUrlPath(endpoint.baseUrl, "responses")) {
+				let sockets = connections.get(transport);
+				if (!sockets) {
+					sockets = new ResponsesSockets();
+					connections.set(transport, sockets);
+				}
+				const payload = typeof init?.body === "string" ? JSON.parse(init.body) : await request.clone().json();
+				const ws = await sockets.request(new URL(request.url), request.headers, payload, request.signal, proxyUrl, options?.sessionId);
+				if (ws) return ws;
 			}
 			let response: Response;
 			if (!proxyUrl) {
@@ -176,9 +199,10 @@ export function createProviderTransport(runtime: ModelRuntime, native: Provider,
 		return stream(upstreamModel, context, { ...options, fetch: transportFetch });
 	});
 
-	return {
+	const transport: Provider = {
 		...native,
 		stream: wrap(native.stream.bind(native)) as Provider["stream"],
 		streamSimple: wrap(native.streamSimple.bind(native)),
 	};
+	return transport;
 }

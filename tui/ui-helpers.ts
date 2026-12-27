@@ -289,8 +289,7 @@ function getModelListColumns(
 	const thinking: FixedColumn = { text: cells.thinking, width: 8, color: cells.thinking === t("开") ? "accent" : cells.thinking === t("关") ? "dim" : undefined };
 	const context: FixedColumn = { text: cells.context, width: 7, align: "right" };
 	const output: FixedColumn = { text: cells.output, width: 7, align: "right" };
-	// [喵喵喵]: priority 会消耗 Fast 额度，用 warning 提醒而不是当普通开关。
-	const fast: FixedColumn = { text: cells.fast, width: 8, color: cells.fast === "priority" ? "warning" : cells.fast === "off" ? "dim" : undefined };
+	const fast: FixedColumn = { text: cells.fast, width: 8, color: cells.fast === "off" ? "dim" : cells.fast === "Fast" ? undefined : "warning" };
 
 	const fullWidth = provider.api === "openai-responses" ? 98 : 88;
 	if (availableWidth >= fullWidth) {
@@ -329,7 +328,7 @@ function getModelListCells(model?: StoredModel): ModelListCells {
 			thinking: formatModelThinkingCell(model),
 			context: formatContextWindow(model.contextWindow),
 			output: formatContextWindow(model.maxTokens),
-			fast: model.openAIServiceTier === "priority" ? "priority" : "off",
+			fast: model.openAIServiceTier ?? "off",
 		}
 		: {
 			modelId: t("模型 ID"),

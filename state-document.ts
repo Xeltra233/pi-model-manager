@@ -146,6 +146,7 @@ function createModelDraftFromProvider(providerDraft: ProviderDraft): ModelDraft 
 		contextWindow: preset.contextWindow,
 		maxTokens: preset.maxTokens,
 		openAIServiceTier: undefined,
+		preferWebsockets: providerDraft.api === "openai-responses" ? true : undefined,
 		claudeCode1mContext: false,
 		selectedIndex: 0,
 	};
@@ -197,6 +198,7 @@ export function createModelDraftFromStoredModel(
 		contextWindow: model.contextWindow ?? preset.contextWindow,
 		maxTokens: model.maxTokens ?? preset.maxTokens,
 		openAIServiceTier: effectiveApi === "openai-responses" ? model.openAIServiceTier : undefined,
+		preferWebsockets: effectiveApi === "openai-responses" ? model.preferWebsockets !== false : undefined,
 		claudeCode1mContext: effectiveApi === "anthropic-messages" ? uses1mContext : undefined,
 		selectedIndex: 0,
 	};
@@ -337,7 +339,7 @@ function keepModelFieldsSupportedByApi(model: StoredModel, providerApi: ApiKind,
 	const next = effectiveApi === "openai-responses"
 		? normalized
 		: (() => {
-			const { openAIServiceTier: _openAIServiceTier, ...rest } = normalized;
+			const { openAIServiceTier: _openAIServiceTier, preferWebsockets: _preferWebsockets, ...rest } = normalized;
 			return rest;
 		})();
 	const thinkingLevelMap = normalizeThinkingLevelMap(
@@ -438,8 +440,9 @@ export function buildModelFromDraft(
 
 	if (thinkingLevelMap) next.thinkingLevelMap = thinkingLevelMap;
 
-	if (effectiveApi === "openai-responses" && draft.openAIServiceTier === "priority") {
-		next.openAIServiceTier = "priority";
+	if (effectiveApi === "openai-responses") {
+		if (draft.openAIServiceTier) next.openAIServiceTier = draft.openAIServiceTier;
+		next.preferWebsockets = draft.preferWebsockets !== false;
 	}
 
 	if (effectiveApi === "anthropic-messages" && draft.anthropicThinkingProtocol) {

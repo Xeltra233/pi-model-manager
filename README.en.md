@@ -92,6 +92,7 @@ Ctrl+S 保存并启用模型；不切换当前会话模型
 ❯ 视觉支持        开启
   Thinking        开启
   Fast mode       关闭
+  WebSocket       开启 · 自动回退
   上下文窗口      1050000
   最大输出        128000
   请求头          跟随接入（Auto→Codex）
@@ -132,7 +133,8 @@ Ctrl+S 保存并启用模型；不切换当前会话模型
 - Fetch model IDs from compatible upstream APIs or enter them manually.
 - Configure context window, maximum output, vision support, and reasoning support.
 - Choose Anthropic Adaptive Thinking or Legacy Thinking; models that accept only one protocol (Claude 4.7+, Fable/Mythos 5, and Sonnet 5 families use adaptive; Claude 4.5 and earlier use legacy) are pinned by model ID, and stale `forceAdaptiveThinking` settings are migrated at startup.
-- Enable `service_tier=priority` (Fast mode) per OpenAI Responses model.
+- **Fast mode** for OpenAI Responses: Off (default), Fast (`priority`), or [Ultra Fast](https://developers.openai.com/api/docs/guides/ultrafast-mode) (`ultrafast`, higher cost, requires upstream support).
+- **WebSocket** is on by default for new and existing managed Responses models. Keep the HTTP(S) base URL. A failed handshake falls back to HTTP streaming. Turn it off per model independently of the speed tier.
 - Route each provider directly or through its own HTTP(S) proxy.
 - Use recommended, disabled, Claude Code, Codex, or custom client-header profiles.
 - Reference API keys as literals, `$ENV_VAR` / `${ENV_VAR}`, or Pi `!command` values.

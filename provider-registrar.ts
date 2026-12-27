@@ -10,7 +10,7 @@ import { t } from "./i18n.ts";
 import { removeProviderLocalProxyRoutes } from "./local-proxy-service.ts";
 import { getClientHeadersForProfile, mergeModelRequestHeaders } from "./presets/client-headers.ts";
 import { normalizeThinkingLevelMap } from "./presets/thinking.ts";
-import { createProviderTransport } from "./provider-transport.ts";
+import { closeProviderSockets, createProviderTransport } from "./provider-transport.ts";
 import { resolveRuntimeBaseUrl } from "./runtime-base-url.ts";
 import type { ApiKind, BuiltInClientHeaderProfileId, CompatSettings, StateDocument, StoredClientHeaderCapture, StoredModel, StoredProvider, StoredRequestHeaderProfile } from "./types.ts";
 
@@ -138,8 +138,12 @@ function resolveProviderCustomHeaders(
 /** 注销本扩展实际注册的动态 provider，并同步清理代理路由和回滚快照。 */
 export function unregisterManagedProvider(pi: ExtensionAPI, providerId: string): void {
 	removeProviderLocalProxyRoutes(providerId);
-	const wasRegistered = REGISTERED_PROVIDER_CONFIGS.delete(providerId);
-	if (wasRegistered) pi.unregisterProvider(providerId);
+	const registered = REGISTERED_PROVIDER_CONFIGS.get(providerId);
+	if (registered) {
+		pi.unregisterProvider(providerId);
+		closeProviderSockets(registered);
+		REGISTERED_PROVIDER_CONFIGS.delete(providerId);
+	}
 }
 
 async function canRegisterManagedProvider(providerId: string, provider: StoredProvider): Promise<boolean> {
@@ -156,6 +160,7 @@ function replaceManagedProviderConfig(
 		if (previousConfig) pi.unregisterProvider(providerId);
 		pi.registerProvider(nextConfig);
 		REGISTERED_PROVIDER_CONFIGS.set(providerId, nextConfig);
+		if (previousConfig) closeProviderSockets(previousConfig);
 	} catch (error) {
 		let rollbackError: unknown;
 		try {

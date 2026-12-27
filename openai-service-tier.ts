@@ -26,11 +26,13 @@ export function injectOpenAIServiceTier(
 	if (payload.model !== model.id) return undefined;
 	if ("service_tier" in payload) return undefined;
 
-	const storedModel = state.providers[model.provider]?.models.find((candidate) => candidate.id === model.id);
-	if (storedModel?.openAIServiceTier !== "priority") return undefined;
+	const provider = state.providers[model.provider];
+	if (!provider?.managed) return undefined;
+	const tier = provider.models.find((candidate) => candidate.id === model.id)?.openAIServiceTier;
+	if (!tier) return undefined;
 
 	return {
 		...payload,
-		service_tier: "priority",
+		service_tier: tier,
 	};
 }

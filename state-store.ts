@@ -173,6 +173,7 @@ function buildStoredModelFromModelsJson(
 	);
 	if (requiredThinkingCompat) stored.compat = requiredThinkingCompat;
 	else if (modelCompat) stored.compat = modelCompat;
+	if (managed && effectiveApi === "openai-responses") stored.preferWebsockets = modelMetadata?.preferWebsockets !== false;
 	if (effectiveApi === "openai-responses" && modelMetadata?.openAIServiceTier) {
 		stored.openAIServiceTier = modelMetadata.openAIServiceTier;
 	}

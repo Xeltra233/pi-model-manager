@@ -95,17 +95,29 @@ test("withCodexSessionHeaders 只补齐 Codex 身份缺失的会话头", () => {
 	assert.equal(withCodexSessionHeaders(undefined), undefined);
 });
 
-async function seed(managed: boolean) {
+async function seed(managed: boolean, tier = "priority", preferWebsockets?: boolean) {
 	await mkdir(STATE_DIR, { recursive: true });
 	await writeFile(MODELS_JSON_PATH, JSON.stringify({ providers: { gateway: {
 		api: "openai-responses", baseUrl: "https://gw.test/v1", piModelManager: { managed },
 		models: [{ id: "responses" }, { id: "claude", api: "anthropic-messages" }],
 	} } }));
-	await writeFile(STATE_PATH, JSON.stringify({ version: 5, managedProviderIds: ["gateway"], providers: { gateway: { clientHeaderProfile: "claude-code" } }, models: { "gateway/responses": { openAIServiceTier: "priority" } }, requestHeaderProfiles: {}, clientHeaderCaptures: {} }));
+	await writeFile(STATE_PATH, JSON.stringify({ version: 5, managedProviderIds: ["gateway"], providers: { gateway: { clientHeaderProfile: "claude-code" } }, models: { "gateway/responses": { openAIServiceTier: tier, preferWebsockets } }, requestHeaderProfiles: {}, clientHeaderCaptures: {} }));
 	invalidateStateCache();
 }
 const context = (id: string, api: string) => ({ model: { provider: "gateway", id, api }, hasUI: false }) as any;
 const prompt = () => ({ model: "responses", input: [{ role: "developer", content: "system rules" }, { role: "user", content: "hello" }] });
+
+test("Responses metadata restores Ultra Fast and explicit WS off without changing legacy defaults", async () => {
+	const { readState } = await import("../state-store.ts");
+	const { serializeMetadataState } = await import("../state-metadata-store.ts");
+	await seed(true);
+	assert.equal((await readState()).providers.gateway!.models[0]!.preferWebsockets, true);
+	await seed(true, "ultrafast", false);
+	const saved = JSON.parse(serializeMetadataState(await readState()));
+	assert.deepEqual(saved.models["gateway/responses"], { openAIServiceTier: "ultrafast", preferWebsockets: false });
+	const payload = await createRequestPipeline().transform(prompt(), context("responses", "openai-responses"));
+	assert.equal((payload as { service_tier: string }).service_tier, "ultrafast");
+});
 
 test("共享改写入口对未管理模型保持原样，受管理模型保留 instructions 和 service_tier 约定", async () => {
 	const pipeline = createRequestPipeline();

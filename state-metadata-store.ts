@@ -37,7 +37,6 @@ const BUILT_IN_CLIENT_HEADER_PROFILE_IDS = new Set<BuiltInClientHeaderProfileId>
 const RESERVED_REQUEST_HEADER_PROFILE_IDS = new Set(["claude-code", "codex-cli", "claude-code-live", "codex-cli-live"]);
 const INPUT_KINDS = new Set<ModelInputKind>(["text", "image"]);
 const THINKING_LEVELS = new Set(Object.freeze(["off", "minimal", "low", "medium", "high", "xhigh", "max"]));
-const OPENAI_SERVICE_TIERS = new Set<OpenAIServiceTier>(["priority"]);
 
 interface ProviderMetadata {
 	clientHeaderProfile?: ClientHeaderProfileId;
@@ -51,6 +50,7 @@ interface ProviderMetadata {
 
 interface ModelMetadata {
 	openAIServiceTier?: OpenAIServiceTier;
+	preferWebsockets?: boolean;
 	anthropicApiRoot?: boolean;
 }
 
@@ -156,8 +156,8 @@ function readOptionalClientHeaderProfile(record: Record<string, unknown>, key: s
 function readOptionalOpenAIServiceTier(record: Record<string, unknown>, key: string, path: string): OpenAIServiceTier | undefined {
 	const value = readOptionalString(record, key, path);
 	if (value === undefined) return undefined;
-	if (!OPENAI_SERVICE_TIERS.has(value as OpenAIServiceTier)) fail(`${path}.${key}`, t("未知 OpenAI service tier：{value}", { value }));
-	return value as OpenAIServiceTier;
+	if (value !== "priority" && value !== "ultrafast") fail(`${path}.${key}`, t("未知 OpenAI service tier：{value}", { value }));
+	return value;
 }
 
 function readOptionalOpenAIResponsesStreamCompletionMode(
@@ -271,6 +271,8 @@ function readModelMetadata(raw: unknown, path: string): ModelMetadata {
 	if (anthropicApiRoot) metadata.anthropicApiRoot = true;
 	const openAIServiceTier = readOptionalOpenAIServiceTier(raw, "openAIServiceTier", path);
 	if (openAIServiceTier) metadata.openAIServiceTier = openAIServiceTier;
+	const preferWebsockets = readOptionalBoolean(raw, "preferWebsockets", path);
+	if (preferWebsockets !== undefined) metadata.preferWebsockets = preferWebsockets;
 	return metadata;
 }
 
@@ -415,6 +417,7 @@ function extractModelMetadata(model: StoredModel, provider: StoredProvider): Mod
 	const metadata: ModelMetadata = {};
 	if (toNativeBaseUrl(model.api ?? provider.api, model.baseUrl ?? provider.baseUrl).anthropicApiRoot) metadata.anthropicApiRoot = true;
 	if (model.openAIServiceTier) metadata.openAIServiceTier = model.openAIServiceTier;
+	if ((model.api ?? provider.api) === "openai-responses" && model.preferWebsockets === false) metadata.preferWebsockets = false;
 	return metadata;
 }
 
