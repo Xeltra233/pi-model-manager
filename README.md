@@ -134,7 +134,7 @@ Ctrl+S 保存并启用模型；不切换当前会话模型
 - 配置上下文窗口、最大输出、视觉支持和 Thinking。
 - 支持 Anthropic Adaptive Thinking 与 Legacy Thinking；只接受单一协议的模型（Claude 4.7+、Fable/Mythos 5、Sonnet 5 系列用 adaptive，Claude 4.5 及更早用 legacy）按模型 ID 自动锁定协议，启动时自动迁移旧的 `forceAdaptiveThinking` 配置。
 - OpenAI Responses 模型的 **Fast mode** 可选关闭（默认）、Fast（`priority`）或 [Ultra Fast](https://developers.openai.com/api/docs/guides/ultrafast-mode)（`ultrafast`，费用更高，需要上游支持）。
-- **WebSocket** 默认开启，已有托管 Responses 模型也适用。仍填写 HTTP(S) API 根地址；握手失败会回退到 HTTP 流式请求。可在模型编辑器单独关闭，与加速档位互不影响。
+- **WebSocket** 默认开启，已有托管 Responses 模型也适用。仍填写 HTTP(S) API 根地址。握手失败，或首条消息报 503、明确拒绝 WebSocket 时，自动回退一次 HTTP 流式请求。已收到响应创建或输出事件后不再重发。可在模型编辑器单独关闭，与加速档位互不影响。
 - 为每个接入单独配置直连或 HTTP(S) 代理。
 - 提供自动推荐、禁用、Claude Code、Codex 和自定义请求头模式。
 - API key 支持字面值、`$ENV_VAR` / `${ENV_VAR}` 和 Pi 的 `!command` 引用。

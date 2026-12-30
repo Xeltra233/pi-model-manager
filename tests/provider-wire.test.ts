@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
+import { WebSocketServer } from "ws";
 import test from "node:test";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { Context } from "@earendil-works/pi-ai";
@@ -60,6 +61,59 @@ function provider(api: ApiKind, baseUrl: string): StoredProvider {
 		models: [{ id: ids[api], reasoning: true, input: ["text"], contextWindow: 128000, maxTokens: 12000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ...(api === "anthropic-messages" ? { compat: { forceAdaptiveThinking: true } } : {}) }],
 	};
 }
+
+test("真实 Pi：WS 首帧 503 时保留原请求并只回退一次，同接入其他模型仍用 WS", { skip: !realRuntime, timeout: 10_000 }, async () => {
+	const calls: string[] = [];
+	const server = createServer(async (req, res) => {
+		let body = "";
+		for await (const chunk of req) body += chunk;
+		const payload = JSON.parse(body);
+		calls.push(`${req.method} ${req.url} ${payload.model} ${payload.stream} ${payload.service_tier} ${req.headers["x-test-client"]}`);
+		res.writeHead(200, { "content-type": "text/event-stream" }).end(sse("openai-responses"));
+	});
+	const ws = new WebSocketServer({ server });
+	ws.on("connection", (client) => client.on("message", (raw) => {
+		const { model, service_tier } = JSON.parse(String(raw));
+		calls.push(`WS ${model} ${service_tier}`);
+		if (model === "gpt-5.2") {
+			client.send(JSON.stringify({ type: "error", status: 503, error: { message: "WebSocket not supported for this model" } }));
+			return;
+		}
+		for (const frame of splitResponsesSse("openai-responses")) client.send(frame.slice(6).trim());
+	}));
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	const address = server.address();
+	assert.ok(address && typeof address !== "string");
+	const runtime = await ModelRuntime.create({ credentials: emptyCredentials, modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
+	// This fixture needs only the two registration methods of the extension host.
+	const pi = {
+		registerProvider: runtime.registerNativeProvider.bind(runtime),
+		unregisterProvider: runtime.unregisterProvider.bind(runtime),
+	} as Parameters<typeof reconcileProvider>[0];
+	const id = "wire-ws-rejection";
+	try {
+		const config = provider("openai-responses", `http://127.0.0.1:${address.port}/v1`);
+		config.models.push({ ...config.models[0]!, id: "working" });
+		await reconcileProvider(pi, id, config);
+		for (const model of config.models) {
+			const result = await runtime.streamSimple(runtime.getModel(id, model.id)!, context, {
+				onPayload: (payload) => {
+					assert.ok(isObjectRecord(payload));
+					return { ...payload, service_tier: "priority" };
+				},
+			}).result();
+			assert.equal(result.stopReason, "stop", result.errorMessage);
+			assert.equal(result.content.find((block) => block.type === "text")?.text, "ok");
+		}
+		assert.deepEqual(calls, ["WS gpt-5.2 priority", "POST /v1/responses gpt-5.2 true priority user-value", "WS working priority"]);
+	} finally {
+		unregisterManagedProvider(pi, id);
+		ws.close();
+		server.close();
+		await once(server, "close");
+	}
+});
 
 test("真实 Pi：四协议代理前后端点、业务头、payload 和 SSE 结果一致", { skip: !realRuntime, timeout: 30_000 }, async () => {
 	const captured: { url: string; headers: Record<string, unknown>; body: unknown }[] = [];

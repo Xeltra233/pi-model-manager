@@ -35,7 +35,7 @@ test("Responses: legacy/default WS, explicit off and independent speed tiers", (
 	}
 });
 
-test("WS reuses completed turns only, never replays a sent request and aborts the socket", { timeout: 5000 }, async () => {
+test("WS reuses completed turns only, falls back on initial rejection but not after progress, and supports abort", { timeout: 5000 }, async () => {
 	const server = createServer();
 	const ws = new WebSocketServer({ server });
 	let connections = 0;
@@ -48,6 +48,11 @@ test("WS reuses completed turns only, never replays a sent request and aborts th
 			const payload = JSON.parse(String(raw));
 			frames.push(payload);
 			if (payload.input === "break") return client.terminate();
+			if (payload.input === "early" || payload.input === "late") {
+				if (payload.input === "late") client.send(JSON.stringify({ type: "response.created" }));
+				client.send(JSON.stringify({ type: "response.failed", response: { error: { status_code: "503" } } }));
+				return;
+			}
 			if (payload.input === "cancel") {
 				client.once("close", () => cancelled.resolve());
 				pending.resolve();
@@ -77,13 +82,18 @@ test("WS reuses completed turns only, never replays a sent request and aborts th
 		const broken = await send("break");
 		assert.ok(broken);
 		await assert.rejects(broken.text(), /terminal response/);
-		const current = await send("cancel");
-		assert.ok(current);
+		assert.equal(await send("early"), undefined);
+		const late = await send("late");
+		assert.ok(late);
+		assert.match(await late.text(), /response.created.*response.failed.*503/s);
+		const waiting = send("cancel");
 		await pending.promise;
 		controller.abort();
+		const current = await waiting;
+		assert.ok(current);
 		await assert.rejects(current.text(), { name: "AbortError" });
 		await cancelled.promise;
-		assert.equal(frames.length, 5);
+		assert.equal(frames.length, 7);
 	} finally {
 		sockets.close();
 		ws.close();

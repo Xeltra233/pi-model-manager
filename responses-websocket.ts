@@ -1,11 +1,36 @@
 import WebSocket from "ws";
 import { HttpsProxyAgent } from "https-proxy-agent";
+import { isObjectRecord } from "./common.ts";
 
 // One outstanding response per socket. Only an idle connection with the same
 // session, endpoint and handshake headers may be reused for a later turn.
 const encoder = new TextEncoder();
 const terminal = ["response.completed", "response.incomplete", "response.failed", "error"];
 const httpOnly = ["host", "connection", "upgrade", "keep-alive", "accept", "accept-encoding", "content-length", "content-type", "transfer-encoding", "proxy-authorization", "proxy-connection"];
+
+// An upgrade can succeed before the relay knows which model was requested.
+function isInitialRejection(event: Record<string, unknown>): boolean {
+	const response = isObjectRecord(event.response) ? event.response : undefined;
+	const detail = event.error ?? response?.error;
+	if (event.type !== "error" && event.type !== "response.failed" && !(event.type === undefined && detail)) return false;
+	if (response?.usage || (Array.isArray(response?.output) && response.output.length > 0)) return false;
+	const error = isObjectRecord(detail) ? detail : undefined;
+	for (const source of [event, error, response]) {
+		if (!source) continue;
+		for (const value of [source.status, source.status_code, source.statusCode, source.code]) {
+			if (typeof value === "number" || (typeof value === "string" && /^\d{3}$/.test(value))) {
+				return value === 503 || value === "503";
+			}
+		}
+	}
+	const code = error?.code ?? event.code;
+	if (code === "websocket_not_supported" || code === "unsupported_websocket") return true;
+	const message = error?.message ?? event.message ?? detail;
+	return typeof message === "string" && (
+		/^\s*503\s*$|\b(?:(?:HTTP|status(?: code)?):?\s+503|503 Service Unavailable)\b/i.test(message) ||
+		/\bWebSockets? (?:is |are )?not supported\b/i.test(message)
+	);
+}
 
 export class ResponsesSockets {
 	#idle?: { socket: WebSocket; key: string; timer: NodeJS.Timeout };
@@ -22,7 +47,7 @@ export class ResponsesSockets {
 		for (const socket of this.#active) socket.terminate();
 	}
 
-	/** undefined means no response.create was sent and the original POST is safe. */
+	/** undefined permits one original POST: no WS request sent, or an explicit initial rejection. */
 	async request(url: URL, headers: Headers, payload: Record<string, unknown>, signal: AbortSignal, proxy?: string, session?: string): Promise<Response | undefined> {
 		signal.throwIfAborted();
 		if (this.#closed) throw new Error("Responses transport closed");
@@ -68,10 +93,13 @@ export class ResponsesSockets {
 		}
 		this.#active.add(socket);
 		const { stream, stream_options, ...body } = payload;
+		// Don't return a successful SSE response to Pi before deciding on HTTP fallback.
+		const transport = Promise.withResolvers<"ws" | "http">();
 		let cancel: () => void;
 		const events = new ReadableStream<Uint8Array>({
 			start: (controller) => {
 				let released = false;
+				let first = true;
 				const release = (reuse: boolean) => {
 					if (released) return;
 					released = true;
@@ -95,6 +123,8 @@ export class ResponsesSockets {
 				const fail = (message: string) => {
 					release(false);
 					controller.error(signal.aborted ? signal.reason : new Error(message));
+					// A disconnect or abort is not proof of rejection. Surface the stream error.
+					transport.resolve("ws");
 				};
 				const abort = () => fail("WebSocket aborted");
 				const timeout = setTimeout(() => fail("Responses WebSocket timed out"), 180_000);
@@ -109,6 +139,16 @@ export class ResponsesSockets {
 					} catch {
 						fail("Invalid Responses WebSocket frame");
 						return;
+					}
+					if (first) {
+						first = false;
+						if (isObjectRecord(event) && isInitialRejection(event)) {
+							release(false);
+							controller.close();
+							transport.resolve("http");
+							return;
+						}
+						transport.resolve("ws");
 					}
 					if (typeof event?.type !== "string") return fail("Missing Responses event type");
 					timeout.refresh();
@@ -127,6 +167,11 @@ export class ResponsesSockets {
 			},
 			cancel() { cancel(); },
 		});
+		if (await transport.promise === "http") {
+			signal.throwIfAborted();
+			if (this.#closed) throw new Error("Responses transport closed");
+			return undefined;
+		}
 		return new Response(events, { headers: { "content-type": "text/event-stream" } });
 	}
 }
