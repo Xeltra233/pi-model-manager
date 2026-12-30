@@ -23,6 +23,7 @@ import {
 	normalizeProviderBaseUrlsInDocument,
 } from "./state-document.ts";
 import { readModelsJsonSnapshot } from "./models-json-manager.ts";
+import { refreshModelConfiguration } from "./model-mutations.ts";
 import { closeLocalProxyServer } from "./local-proxy-service.ts";
 import { closeProviderSockets } from "./provider-transport.ts";
 import { buildModelRequestHeaders, registerAllFromState, registerCatalogFromState } from "./provider-registrar.ts";
@@ -185,7 +186,11 @@ export default async function modelManagerExtension(pi: ExtensionAPI): Promise<v
 	// ---- 3. 命令：/model-manager → TUI 面板 ----
 	pi.registerCommand("model-manager", {
 		description: t("模型接入与请求配置 / Model and provider settings"),
-		handler: async (_args, ctx) => {
+		handler: async (args, ctx) => {
+			if (args.trim().toLowerCase() === "refresh") {
+				await refreshModelConfiguration(pi, ctx);
+				return;
+			}
 			if (ctx.mode !== "tui") {
 				ctx.ui.notify(t("/model-manager 需要 TUI 交互模式"), "error");
 				return;

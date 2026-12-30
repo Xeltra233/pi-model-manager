@@ -1,24 +1,27 @@
 // presets/codex-client-identity.ts
-//
-// 按 openai/codex `rust-v0.177.4` 的源码重建 Codex TUI 的客户端身份字符串与请求标识：
-// - codex-rs/login/src/auth/default_client.rs `get_codex_user_agent()`
-// - codex-rs/terminal-detection/src/lib.rs `user_agent_token()`
-// - codex-rs/app-server/src/startup_config.rs（USER_AGENT_SUFFIX = "{client.name}; {client.version}"）
-//
-// [喵喵喵]: 这里只复刻「从本机环境推导」的规则，不复制任何真实客户端的抓包结果；
-// 因此同一台机器上生成的 User-Agent 与官方 TUI 一致，换机器也会随之变化。
+// 终端与系统探测规则参考 openai/codex rust-v0.177.4：terminal-detection 与 login/default_client。
+// Codex CLI 兼容：按本机终端和系统生成静态 UA。会话和轮次标识只在内存中生成。
 
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { arch as osArch, release as osRelease, type as osType } from "node:os";
 
-export const CODEX_CLIENT_ORIGINATOR = "codex-tui";
+export const CODEX_CLIENT_ORIGINATOR = "codex_cli_rs";
 export const CODEX_CLIENT_VERSION = "0.177.4";
 
 export interface CodexSessionIdentity {
 	sessionId: string;
-	threadId: string;
 	windowId: string;
+	installationId: string;
+	contextWindowId: string;
+}
+
+const dynamicHeaders = new Set([
+	"session-id", "thread-id", "x-client-request-id", "x-codex-window-id", "x-codex-installation-id", "x-codex-turn-metadata",
+]);
+
+export function isCodexDynamicHeader(name: string): boolean {
+	return dynamicHeaders.has(name.toLowerCase());
 }
 
 type EnvLike = Record<string, string | undefined>;
@@ -118,15 +121,9 @@ export function getCodexArchitecture(): string {
 	}
 }
 
-/**
- * 复刻 `get_codex_user_agent()`：
- * `{originator}/{version} ({os_type} {os_version}; {arch}) {terminal} ({client.name}; {client.version})`
- * 末尾括号来自 app-server 的 USER_AGENT_SUFFIX，TUI 通过 app-server 启动时固定存在。
- */
 export function buildCodexUserAgent(env: EnvLike = process.env): string {
 	const os = getCodexOsDescription();
-	const prefix = `${CODEX_CLIENT_ORIGINATOR}/${CODEX_CLIENT_VERSION} (${os.type} ${os.version}; ${getCodexArchitecture()}) ${getCodexTerminalToken(env)}`;
-	return `${prefix} (${CODEX_CLIENT_ORIGINATOR}; ${CODEX_CLIENT_VERSION})`;
+	return `${CODEX_CLIENT_ORIGINATOR}/${CODEX_CLIENT_VERSION} (${os.type} ${os.version}; ${getCodexArchitecture()}) ${getCodexTerminalToken(env)}`;
 }
 
 /** 生成 UUIDv7：Codex 的 session/thread/window 标识都使用时间有序的 v7。 */
@@ -143,55 +140,37 @@ export function createCodexUuidV7(now: number = Date.now()): string {
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-let sessionIdentity: CodexSessionIdentity | undefined;
+let fallbackSessionId: string | undefined;
+let installationId: string | undefined;
+const sessions = new Map<string, CodexSessionIdentity>();
 
-/** 没有宿主会话 ID 时使用；切换 Pi 会话时重置，不写入模型配置。 */
-export function getCodexSessionIdentity(): CodexSessionIdentity {
-	sessionIdentity ??= {
-		sessionId: createCodexUuidV7(),
-		threadId: createCodexUuidV7(),
-		windowId: createCodexUuidV7(),
+export function getCodexSessionIdentity(hostSessionId?: string): CodexSessionIdentity {
+	const sessionId = hostSessionId && /^[a-zA-Z0-9_-]{1,64}$/.test(hostSessionId)
+		? hostSessionId : (fallbackSessionId ??= createCodexUuidV7());
+	const cached = sessions.get(sessionId);
+	if (cached) return cached;
+	const identity = {
+		sessionId, windowId: `${sessionId}:0`, contextWindowId: createCodexUuidV7(),
+		installationId: installationId ??= randomUUID(),
 	};
-	return sessionIdentity;
+	// 后台任务也可能传独立的 sessionId；不永久保留已结束的上下文。
+	if (sessions.size >= 32) sessions.delete(sessions.keys().next().value!);
+	sessions.set(sessionId, identity);
+	return identity;
 }
 
 export function resetCodexSessionIdentity(): void {
-	sessionIdentity = undefined;
+	fallbackSessionId = installationId = undefined;
+	sessions.clear();
 }
 
-function findHeaderValue(headers: Record<string, string>, name: string): string | undefined {
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === name) return value;
-	}
-	return undefined;
-}
-
-/**
- * 为已经带 Codex originator 的请求补齐会话级标识。
- * 官方客户端每个 Responses 请求都发送这些字段，并让 `x-client-request-id` 与 `thread-id` 同值。
- * 未使用 Codex 身份的请求原样返回，避免给自定义请求头附加来源不明的元数据。
- */
-export function withCodexSessionHeaders(
-	headers: Record<string, string> | undefined,
-	hostSessionId?: string,
-): Record<string, string> | undefined {
-	if (!headers) return headers;
-	const originator = findHeaderValue(headers, "originator");
-	if (!originator || originator.trim().toLowerCase() !== CODEX_CLIENT_ORIGINATOR) return headers;
-	const identity = getCodexSessionIdentity();
-	const present = new Set(Object.keys(headers).map((name) => name.toLowerCase()));
-	const sessionId = hostSessionId && /^[a-zA-Z0-9_-]{1,64}$/.test(hostSessionId) ? hostSessionId : undefined;
-	const effectiveThreadId = findHeaderValue(headers, "thread-id") ?? findHeaderValue(headers, "x-client-request-id") ?? sessionId ?? identity.threadId;
-	const additions: Record<string, string> = {
-		"session-id": sessionId ?? identity.sessionId,
-		"thread-id": effectiveThreadId,
-		"x-client-request-id": effectiveThreadId,
-		"x-codex-window-id": findHeaderValue(headers, "x-codex-window-id") ?? identity.windowId,
-	};
-	const next = { ...headers };
-	for (const [name, value] of Object.entries(additions)) {
-		if (present.has(name)) continue;
-		next[name] = value;
-	}
-	return next;
+/** 运行期投影。只接收插件生成的轮次，不把显式请求头中的私有值复制进 body。 */
+export function withCodexSessionHeaders(headers: Headers, identity: CodexSessionIdentity, turn: string): void {
+	const { sessionId, windowId, installationId } = identity;
+	headers.set("session-id", sessionId);
+	headers.set("thread-id", sessionId);
+	headers.set("x-client-request-id", sessionId);
+	headers.set("x-codex-window-id", windowId);
+	headers.set("x-codex-installation-id", installationId);
+	headers.set("x-codex-turn-metadata", turn);
 }

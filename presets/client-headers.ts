@@ -7,6 +7,7 @@ import { cloneStringRecord, hasStringRecordEntries } from "../common.ts";
 import { t } from "../i18n.ts";
 import type { ApiKind, BuiltInClientHeaderProfileId, ClientHeaderProfileId, CompatSettings, StoredClientHeaderCapture } from "../types.ts";
 import { CLAUDE_CODE_CLIENT_HEADERS, CODEX_CLI_CLIENT_HEADERS } from "./builtin-client-headers.ts";
+import { isCodexDynamicHeader } from "./codex-client-identity.ts";
 
 const ANTHROPIC_INTERLEAVED_THINKING_BETA = "interleaved-thinking-2025-05-14";
 const ANTHROPIC_CONTEXT_1M_BETA = "context-1m-2025-08-07";
@@ -82,12 +83,16 @@ export function mergeModelRequestHeaders(
 	return hasStringRecordEntries(merged) ? merged : undefined;
 }
 
+function readHeader(headers: Record<string, string>, name: string): string | undefined {
+	for (const key in headers) if (key.toLowerCase() === name) return headers[key];
+	return undefined;
+}
+
 function isStaleCodexManagedHeader(name: string, value: string): boolean {
 	const key = name.toLowerCase();
 	if (key === "originator") return /^(?:codex-tui|codex_cli_rs)$/i.test(value);
 	if (key === "user-agent") return /^(?:codex-tui|codex_cli_rs)\//i.test(value);
-	if (key.startsWith("x-codex-")) return true;
-	return false;
+	return key === "x-codex-beta-features" || key === "x-codex-exclude" || key === "x-codex-exclude-stream-fields";
 }
 
 /** 读取 models.json 时剥离当前 profile 管理的字段，避免把生成值误当作用户原生 headers。 */
@@ -106,8 +111,12 @@ export function stripManagedClientHeaders(
 	// 不能继续被当成“用户原生覆盖”，否则会永久压住新模板。只清理明确的 Codex 生成形态，
 	// 用户自定义的其他同名请求头仍保留覆盖语义。
 	if (profileContext && resolveClientHeaderProfile(profileContext.profile, profileContext.api) === "codex-cli") {
+		// 只有成套的旧 Codex 标识才归插件管理；单独配置的网关会话头不是生成值。
+		const session = readHeader(nativeHeaders, "session-id");
+		const frozen = session && readHeader(nativeHeaders, "thread-id") === session
+			&& readHeader(nativeHeaders, "x-codex-window-id") === `${session}:0`;
 		for (const [storedName, storedValue] of Object.entries(nativeHeaders)) {
-			if (isStaleCodexManagedHeader(storedName, storedValue)) delete nativeHeaders[storedName];
+			if (isStaleCodexManagedHeader(storedName, storedValue) || (frozen && isCodexDynamicHeader(storedName))) delete nativeHeaders[storedName];
 		}
 	}
 	return hasStringRecordEntries(nativeHeaders) ? nativeHeaders : undefined;
@@ -140,10 +149,10 @@ export function getClientHeadersForProfile(
 		return cloneHeadersForCompat(headers, api, compat, contextWindow);
 	}
 	if (resolved === "codex-cli") {
-		const headers = hasStringRecordEntries(clientHeaderCaptures[resolved]?.headers)
-			? clientHeaderCaptures[resolved]!.headers
-			: CODEX_CLI_CLIENT_HEADERS;
-		return cloneStringRecord(headers);
+		const captured = clientHeaderCaptures[resolved]?.headers;
+		if (!captured) return cloneStringRecord(CODEX_CLI_CLIENT_HEADERS);
+		const staticHeaders = Object.fromEntries(Object.entries(captured).filter(([name]) => !isCodexDynamicHeader(name)));
+		return mergeModelRequestHeaders(CODEX_CLI_CLIENT_HEADERS, staticHeaders);
 	}
 	return hasStringRecordEntries(customHeaders) ? cloneStringRecord(customHeaders) : undefined;
 }

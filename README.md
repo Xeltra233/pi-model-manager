@@ -32,7 +32,8 @@ OpenAI (openai)
   api       Responses · headers Auto→Codex · auth env
   models    gpt-5.6-sol, gpt-5.6-terra
 
-↑↓ 选择   Enter 进入   N 新建接入   D 删除接入   H 请求头   Esc 退出   / 搜索
+↑↓ 选择   Enter 进入   N 新建接入   D 删除接入   H 请求头管理   R 刷新配置
+L 语言 / Language   Esc 退出   / 搜索
 ────────────────────────────────────────────────────────────────────────────────────────
 ```
 
@@ -185,6 +186,7 @@ pi install npm:pi-model-manager
    | `N` | 新建接入及其第一个模型 |
    | `D` | 删除所选接入 |
    | `H` | 管理可复用请求头 |
+   | `R` | 重新读取本地配置，刷新当前会话的接入和模型 |
    | `L` | 切换界面语言（简体中文 / English），选择后立即生效并持久保存 |
    | `/` | 搜索当前列表；`Tab` 退出输入但保留过滤，`Esc` 清空 |
    | `Esc` | 返回或退出 |
@@ -193,7 +195,7 @@ pi install npm:pi-model-manager
 
 4. 在编辑器中使用 `↑` / `↓` 选择字段，按 `Enter` 编辑；开关类字段可用 `←` / `→` 就地切换；按 `Ctrl+S` 保存。
 
-保存会更新并启用模型，但不会强制切换当前会话正在使用的模型。
+保存后，同一接入下的同名模型会在下一次请求使用新配置，不必来回切换。若在外部编辑了 `models.json` 或 `state.json`，请等当前请求结束，在主面板按 `R`，或直接运行 `/model-manager refresh`。刷新不会从上游拉取模型，也不会重载插件代码。
 
 ## 配置模型
 
@@ -242,14 +244,14 @@ Anthropic 标准端点在写入 `models.json` 时转换为 Pi 原生 SDK 所需�
 | 自动推荐 | Anthropic Messages 使用 Claude Code；OpenAI Completions/Responses 使用 Codex；其他协议不附加身份头 |
 | 不添加 | 不添加扩展管理的客户端身份请求头 |
 | Claude Code | 使用内置 Claude Code 兼容请求头，并为 Anthropic 请求补充必要的兼容 metadata |
-| Codex | 使用内置 Codex TUI 兼容请求头 |
+| Codex | 使用内置 Codex CLI 兼容请求头 |
 | 自定义 | 使用在请求头面板中创建的可复用 JSON 请求头集合 |
 
 当前内置值不含认证信息：Claude Code 来自真实客户端请求脱敏，Codex 由官方源码规则在本机推导。
 
 - Claude Code `2.1.278`
-- Codex TUI `0.177.4`：按 openai/codex `rust-v0.177.4` 的源码规则在本机推导 User-Agent（系统版本、架构、终端探测、app-server 后缀），并附带 `x-codex-exclude`、`x-codex-exclude-stream-fields` 与 `x-codex-beta-features`。Chat Completions 只应用请求头模板，模型列表请求不补会话标识。
-- 托管 Responses 接入选择 Codex 或自动推荐为 Codex 时，使用 Pi 会话标识补齐会话头和缓存键。未指定 `metadata` 时附带 `pi_session_id` 和每次调用独立的 `pi_turn_id`，WS 回退 HTTP 沿用同一轮。按需补齐工具调用、存储和推理输出默认值，不覆盖显式参数。
+- Codex CLI `0.177.4`：按本机系统、架构与终端生成 `codex_cli_rs` User-Agent。Chat Completions 仅使用静态模板，拉取模型列表时也不添加会话或轮次标识。
+- 托管 Responses 接入使用 Codex（含自动推荐）时，请求头和 `client_metadata` 共享同一份轮次信息。并发请求各自独立，WebSocket 回退 HTTP 沿用原轮次。未指定 `metadata` 时补充 `pi_session_id` 和 `pi_turn_id`。保留显式参数，禁用缓存时不补缓存键。
 - 启动时，受管理 Provider 在 `models.json` 中残留的旧 Codex 请求头会自动收敛为当前内置值，并刷新当前会话已选中的模型，不需要重新保存 Provider；其它原生请求头保持原样。
 
 这些值不代替 API key。扩展不生成官方安装身份或鉴权证明；没有宿主会话 ID 时使用内存标识，切换会话时重置。公开仓库和 npm 包**不包含请求捕获工具、用户抓包、认证头或本机状态**。不需要这些字段时，请关闭身份头或创建自定义请求头。

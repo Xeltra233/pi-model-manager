@@ -101,7 +101,11 @@ async function persistHeaderConvergence(): Promise<void> {
 }
 
 test("插件升级后的旧 Codex 指纹会自动收敛并保留其它原生头", async () => {
-	await seedStoredModels({ ...staleCodexHeaders, "x-custom": "keep" });
+	await seedStoredModels({
+		...staleCodexHeaders, originator: "codex-tui", "user-agent": "codex-tui/0.177.4 (legacy)",
+		"session-id": "old", "thread-id": "old", "x-codex-window-id": "old:0",
+		"x-codex-turn-metadata": "old-turn", "x-codex-installation-id": "old-install", "x-custom": "keep",
+	});
 	const state = await readState();
 	assert.deepEqual(state.providers.gateway!.models[0]!.headers, { "x-custom": "keep" });
 	const source = await readStoredModels();
@@ -111,7 +115,7 @@ test("插件升级后的旧 Codex 指纹会自动收敛并保留其它原生头"
 
 	const saved = await readStoredModels();
 	const headers = saved.providers.gateway.models[0].headers;
-	assert.equal(headers.originator, "codex-tui");
+	assert.equal(headers.originator, "codex_cli_rs");
 	assert.equal(headers["user-agent"], buildCodexUserAgent());
 	assert.equal(headers["x-codex-beta-features"], "remote_compaction_v2");
 	assert.equal(headers["x-codex-exclude"], "tools,usage.attribution");
@@ -122,9 +126,18 @@ test("插件升级后的旧 Codex 指纹会自动收敛并保留其它原生头"
 	assert.deepEqual(findConvergenceTargets(refreshed, saved), []);
 });
 
+test("单独设置的网关会话字段不会被当成旧 Codex 轮次清除", async () => {
+	const explicit = { "session-id": "custom", "x-codex-window-id": "gateway-window", "x-codex-extra": "keep" };
+	await seedStoredModels({ ...staleCodexHeaders, ...explicit });
+	await persistHeaderConvergence();
+	const headers = (await readStoredModels()).providers.gateway.models[0]!.headers!;
+	for (const [name, value] of Object.entries(explicit)) assert.equal(headers[name], value);
+});
+
 test("显式原生 User-Agent 覆盖不会被 Codex 收敛误改写", async () => {
 	await seedStoredModels({
 		...staleCodexHeaders,
+		originator: "codex-tui",
 		"user-agent": "my-client/1.0",
 		"x-custom": "keep",
 	});
@@ -140,7 +153,7 @@ test("显式原生 User-Agent 覆盖不会被 Codex 收敛误改写", async () =
 
 	const saved = await readStoredModels();
 	const headers = saved.providers.gateway.models[0].headers;
-	assert.equal(headers.originator, "codex-tui");
+	assert.equal(headers.originator, "codex_cli_rs");
 	assert.equal(headers["user-agent"], "my-client/1.0");
 	assert.equal(headers["x-custom"], "keep");
 	const refreshed = await readState();

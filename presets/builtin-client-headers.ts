@@ -27,8 +27,7 @@ export const CLAUDE_CODE_CLIENT_HEADERS: Record<string, string> = {
 export const CODEX_CLI_CLIENT_HEADERS: Record<string, string> = {
 	"originator": CODEX_CLIENT_ORIGINATOR,
 	"user-agent": buildCodexUserAgent(),
-	// [喵喵喵]: Responses 的固定兼容头：默认 UsageAttributionPolicy::Exclude 与流字段裁剪，
-	// 官方客户端每个 Responses 请求都带，缺任何一项都会让它看起来不像 TUI。
+	// 会话和轮次字段仅在 Responses 发送时添加。
 	"x-codex-exclude": "tools,usage.attribution",
 	"x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
 	"x-codex-beta-features": "remote_compaction_v2",

@@ -2,7 +2,7 @@
 
 import { lazyStream, type Provider } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { withCodexSessionHeaders } from "./presets/codex-client-identity.ts";
+import { CODEX_CLIENT_ORIGINATOR, getCodexSessionIdentity, isCodexDynamicHeader, withCodexSessionHeaders } from "./presets/codex-client-identity.ts";
 import { mergeModelRequestHeaders, resolveClientHeaderProfile } from "./presets/client-headers.ts";
 import { completeCodexResponsesPayload } from "./openai-responses-payload.ts";
 import { t } from "./i18n.ts";
@@ -120,20 +120,24 @@ export function createProviderTransport(runtime: ModelRuntime, native: Provider,
 		const resolved = await runtime.getAuth(model, { apiKey: options?.apiKey, env: options?.env, signal: options?.signal });
 		if (!resolved) throw new Error(t("请求认证解析失败"));
 		options = { ...options, headers: mergeModelRequestHeaders(options?.headers, resolved.auth.headers) };
-		if (provider.managed && model.api === "openai-responses" && resolveClientHeaderProfile(provider.clientHeaderProfile, model.api) === "codex-cli") {
-			const cacheAllowed = options.cacheRetention !== "none";
-			const headers = withCodexSessionHeaders(options.headers, cacheAllowed ? options.sessionId : undefined);
-			// Only propagate a Pi-generated ID. Explicit headers can contain private gateway data.
-			if (headers && headers !== options.headers && options.headers?.["session-id"] === undefined) {
-				const sessionId = headers["session-id"]!;
-				const onPayload = options.onPayload;
-				const cacheEnabled = cacheAllowed && !(model.compat && "promptCacheKeyMode" in model.compat && model.compat.promptCacheKeyMode === "disabled");
-				options.onPayload = async (payload, selected) => {
-					const changed = await onPayload?.(payload, selected);
-					return completeCodexResponsesPayload(changed === undefined ? payload : changed, model.id, sessionId, cacheEnabled);
-				};
-			}
-			options.headers = headers;
+		// 请求级闭包而非按会话缓存“最后一轮”：同一会话可以并发发起多个请求。
+		const cacheAllowed = options.cacheRetention !== "none";
+		const codex = provider.managed && model.api === "openai-responses"
+			&& resolveClientHeaderProfile(provider.clientHeaderProfile, model.api) === "codex-cli"
+			&& options.headers?.originator?.trim().toLowerCase() === CODEX_CLIENT_ORIGINATOR
+			&& !Object.keys(options.headers).some(isCodexDynamicHeader)
+			? getCodexSessionIdentity(cacheAllowed ? options.sessionId : undefined) : undefined;
+		let turn: string | undefined;
+		if (codex) {
+			const onPayload = options.onPayload;
+			const cacheEnabled = cacheAllowed && !(model.compat && "promptCacheKeyMode" in model.compat && model.compat.promptCacheKeyMode === "disabled");
+			options.onPayload = async (payload, selected) => {
+				const changed = await onPayload?.(payload, selected);
+				const current = changed === undefined ? payload : changed;
+				const completed = completeCodexResponsesPayload(current, model.id, codex, cacheEnabled);
+				turn = completed?.turn;
+				return completed?.payload ?? current;
+			};
 		}
 		// [喵喵喵]: models.json 会叠加在动态 provider 之上；还原用户侧 API 根地址，不能让原生持久化形式参与路径拼接。
 		const upstreamModel = { ...model, baseUrl: endpoint.baseUrl };
@@ -159,7 +163,7 @@ export function createProviderTransport(runtime: ModelRuntime, native: Provider,
 			if (proxyUrl) throw new Error(t("该协议尚不支持接入级代理：{api}", { api: model.api }));
 			return stream(upstreamModel, context, options);
 		}
-		if (!proxyUrl && !endpoint.preferWebsockets
+		if (!proxyUrl && !endpoint.preferWebsockets && !codex
 			&& model.api !== "anthropic-messages"
 			&& !(model.api === "openai-responses" && provider.openAIResponsesStreamCompletionMode === "terminal-event")) {
 			return stream(upstreamModel, context, options);
@@ -178,7 +182,9 @@ export function createProviderTransport(runtime: ModelRuntime, native: Provider,
 				request = new Request(url, request);
 			}
 			// Pi has already applied authentication, onPayload and model-specific headers.
-			if (endpoint.preferWebsockets && request.method === "POST" && request.url === appendUrlPath(endpoint.baseUrl, "responses")) {
+			const responsesPost = model.api === "openai-responses" && request.method === "POST" && request.url === appendUrlPath(endpoint.baseUrl, "responses");
+			if (responsesPost && codex && turn) withCodexSessionHeaders(request.headers, codex, turn);
+			if (responsesPost && endpoint.preferWebsockets) {
 				let sockets = connections.get(transport);
 				if (!sockets) {
 					sockets = new ResponsesSockets();

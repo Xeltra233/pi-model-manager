@@ -16,6 +16,7 @@ import { writeUiLanguage } from "../ui-language-settings.ts";
 import {
 	deleteModelConfiguration,
 	deleteProviderConfiguration,
+	refreshModelConfiguration,
 	saveModelConfiguration,
 	saveNewProviderWithModelConfiguration,
 	saveProviderConfiguration,
@@ -359,12 +360,14 @@ async function createProviderAndModel(pi: ExtensionAPI, ctx: ExtensionCommandCon
 
 // ========== 入口 ==========
 
-type DashboardShortcut = "new-provider" | "header-profiles" | "delete-provider" | "language";
+type DashboardShortcut = "new-provider" | "header-profiles" | "delete-provider" | "language" | "refresh";
 
 export async function runDashboard(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<void> {
 	const cursor: MenuCursor = { index: 0 };
+	let refreshed: StateDocument | undefined;
 	while (true) {
-		const state = await readState();
+		const state = refreshed ?? await readState();
+		refreshed = undefined;
 		const builtInProviderIds = await getBuiltinProviderIds();
 		const rows = buildRows(state, builtInProviderIds);
 		const nameWidth = getProviderNameColumnWidth(
@@ -383,6 +386,7 @@ export async function runDashboard(pi: ExtensionAPI, ctx: ExtensionCommandContex
 			[
 				{ input: "n", shortcut: "new-provider" },
 				{ input: "h", shortcut: "header-profiles" },
+				{ input: "r", shortcut: "refresh" },
 				{ input: "d", shortcut: "delete-provider" },
 				{ input: "l", shortcut: "language" },
 			],
@@ -414,6 +418,7 @@ export async function runDashboard(pi: ExtensionAPI, ctx: ExtensionCommandContex
 					{ key: "N", label: t("新建接入") },
 					{ key: "D", label: t("删除接入") },
 					{ key: "H", label: t("请求头管理") },
+					{ key: "R", label: t("刷新配置") },
 					{ key: "L", label: "语言 / Language" },
 					{ key: "Esc", label: t("退出") },
 				],
@@ -424,6 +429,10 @@ export async function runDashboard(pi: ExtensionAPI, ctx: ExtensionCommandContex
 		if (action.type === "shortcut") {
 			if (action.shortcut === "new-provider") await createProviderAndModel(pi, ctx);
 			if (action.shortcut === "header-profiles") await runHeaderProfilesPanel(pi, ctx);
+			if (action.shortcut === "refresh") {
+				refreshed = await refreshModelConfiguration(pi, ctx);
+				if (!refreshed) return;
+			}
 			if (action.shortcut === "language") await selectUiLanguage(ctx);
 			if (action.shortcut === "delete-provider") {
 				const selectedProviderId = rows[cursor.index]?.providerId;

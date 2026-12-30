@@ -64,19 +64,19 @@ function provider(api: ApiKind, baseUrl: string): StoredProvider {
 
 test("真实 Pi：WS 首帧 503 时保留原请求并只回退一次，同接入其他模型仍用 WS", { skip: !realRuntime, timeout: 10_000 }, async () => {
 	const calls: string[] = [];
-	const turns: { session: string | undefined; payload: Record<string, unknown> }[] = [];
+	const turns: { session?: string; turn?: string; payload: Record<string, unknown> }[] = [];
 	const server = createServer(async (req, res) => {
 		let body = "";
 		for await (const chunk of req) body += chunk;
 		const payload = JSON.parse(body);
-		turns.push({ session: req.headers["session-id"]?.toString(), payload });
+		turns.push({ session: req.headers["session-id"]?.toString(), turn: req.headers["x-codex-turn-metadata"]?.toString(), payload });
 		calls.push(`${req.method} ${req.url} ${payload.model} ${payload.stream} ${payload.service_tier} ${req.headers["x-test-client"]}`);
 		res.writeHead(200, { "content-type": "text/event-stream" }).end(sse("openai-responses"));
 	});
 	const ws = new WebSocketServer({ server });
 	ws.on("connection", (client, req) => client.on("message", (raw) => {
 		const payload = JSON.parse(String(raw));
-		turns.push({ session: req.headers["session-id"]?.toString(), payload });
+		turns.push({ session: req.headers["session-id"]?.toString(), turn: req.headers["x-codex-turn-metadata"]?.toString(), payload });
 		const { model, service_tier } = payload;
 		calls.push(`WS ${model} ${service_tier}`);
 		if (model === "gpt-5.2") {
@@ -111,7 +111,7 @@ test("真实 Pi：WS 首帧 503 时保留原请求并只回退一次，同接入
 			assert.equal(result.content.find((block) => block.type === "text")?.text, "ok");
 		}
 		assert.deepEqual(calls, ["WS gpt-5.2 priority", "POST /v1/responses gpt-5.2 true priority user-value", "WS working priority"]);
-		assert.ok(turns.every(({ payload }) => payload.metadata === undefined));
+		assert.ok(turns.every(({ payload, turn }) => payload.metadata === undefined && payload.client_metadata === undefined && !turn));
 		for (const profile of ["recommended", "codex-cli"] as const) {
 			config.clientHeaderProfile = profile;
 			await reconcileProvider(pi, id, config);
@@ -134,6 +134,14 @@ test("真实 Pi：WS 首帧 503 时保留原请求并只回退一次，同接入
 				assert.ok(!ids.has(metadata.pi_turn_id));
 				ids.add(metadata.pi_turn_id);
 				assert.deepEqual(httpTurn!.payload.metadata, metadata);
+				const client = wsTurn!.payload.client_metadata;
+				assert.ok(isObjectRecord(client));
+				assert.equal(client.turn_id, metadata.pi_turn_id);
+				assert.equal(client.session_id, sessionId);
+				assert.equal(client["x-codex-turn-metadata"], wsTurn!.turn);
+				assert.equal(JSON.parse(wsTurn!.turn!).reasoning_effort, "high");
+				assert.equal(httpTurn!.turn, wsTurn!.turn);
+				assert.deepEqual(httpTurn!.payload.client_metadata, client);
 				assert.equal(httpTurn!.payload.prompt_cache_key, sessionId);
 				assert.equal(httpTurn!.payload.service_tier, "priority");
 				assert.equal(httpTurn!.payload.tool_choice, "auto");
@@ -156,6 +164,35 @@ test("真实 Pi：WS 首帧 503 时保留原请求并只回退一次，同接入
 		assert.equal(explicit.stopReason, "stop", explicit.errorMessage);
 		assert.equal(turns[1]!.session, "external-header");
 		assert.ok(!JSON.stringify(turns[1]!.payload).includes("external-header"));
+		assert.equal(turns[1]!.turn, undefined);
+		assert.equal(turns[1]!.payload.client_metadata, undefined);
+		const custom = await runtime.streamSimple(direct, context, {
+			onPayload: () => ({ model: direct.id, stream: true, client_metadata: { caller: "value" } }),
+		}).result();
+		assert.equal(custom.stopReason, "stop", custom.errorMessage);
+		assert.deepEqual(turns[2]!.payload.client_metadata, { caller: "value" });
+		assert.equal(turns[2]!.turn, undefined);
+
+		for (const selected of [direct, runtime.getModel(id, "working")!]) {
+			turns.length = 0;
+			const results = await Promise.all(["low", "high"].map((effort) => runtime.streamSimple(selected, context, {
+				sessionId: "same-session",
+				onPayload: async (payload) => {
+					assert.ok(isObjectRecord(payload));
+					return { ...payload, reasoning: { effort } };
+				},
+			}).result()));
+			for (const result of results) assert.equal(result.stopReason, "stop", result.errorMessage);
+			assert.equal(turns.length, 2);
+			assert.notEqual(turns[0]!.turn, turns[1]!.turn);
+			for (const { session, turn, payload } of turns) {
+				assert.equal(session, "same-session");
+				assert.ok(turn && isObjectRecord(payload.client_metadata) && isObjectRecord(payload.reasoning));
+				assert.equal(payload.client_metadata["x-codex-turn-metadata"], turn);
+				assert.equal(JSON.parse(turn).reasoning_effort, payload.reasoning.effort);
+				assert.equal(payload.type, selected === direct ? undefined : "response.create");
+			}
+		}
 	} finally {
 		unregisterManagedProvider(pi, id);
 		ws.close();
@@ -257,7 +294,7 @@ test("真实 Pi：四协议代理前后端点、业务头、payload 和 SSE 结�
 		const codexResult = await runtime.streamSimple(codexModel, context).result();
 		assert.equal(codexResult.stopReason, "stop", codexResult.errorMessage);
 		const codexRequest = captured.at(-1)!;
-		assert.equal(codexRequest.headers.originator, "codex-tui");
+		assert.equal(codexRequest.headers.originator, "codex_cli_rs");
 		assert.equal(codexRequest.headers["user-agent"], buildCodexUserAgent());
 		assert.equal(codexRequest.headers["x-codex-exclude"], "tools,usage.attribution");
 		assert.equal(codexRequest.headers["x-codex-exclude-stream-fields"], "delta.sequence_number,reasoning.added.encrypted_content");
@@ -265,11 +302,29 @@ test("真实 Pi：四协议代理前后端点、业务头、payload 和 SSE 结�
 		const uuidV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 		assert.match(codexRequest.headers["session-id"], uuidV7);
 		assert.match(codexRequest.headers["thread-id"], uuidV7);
-		assert.match(codexRequest.headers["x-codex-window-id"], uuidV7);
+		assert.equal(codexRequest.headers["x-codex-window-id"], `${codexRequest.headers["session-id"]}:0`);
 		assert.equal(codexRequest.headers["x-client-request-id"], codexRequest.headers["thread-id"]);
-		assert.notEqual(codexRequest.headers["thread-id"], codexRequest.headers["session-id"]);
+		assert.equal(codexRequest.headers["thread-id"], codexRequest.headers["session-id"]);
+		assert.ok(isObjectRecord(codexRequest.body) && isObjectRecord(codexRequest.body.client_metadata));
+		assert.equal(codexRequest.body.client_metadata["x-codex-turn-metadata"], codexRequest.headers["x-codex-turn-metadata"]);
 		unregisterManagedProvider(pi, codexId);
 		assert.equal(captured.length, 9);
+
+		for (api of ["openai-completions", "openai-responses"] as const) {
+			const config = provider(api, localUrl);
+			config.clientHeaderProfile = api === "openai-completions" ? "codex-cli" : "disabled";
+			config.models[0]!.preferWebsockets = false;
+			await reconcileProvider(pi, codexId, config);
+			const selected = runtime.getModel(codexId, config.models[0]!.id)!;
+			const result = await runtime.streamSimple(selected, context).result();
+			assert.equal(result.stopReason, "stop", result.errorMessage);
+			const { headers, body } = captured.at(-1)!;
+			assert.equal(headers.originator, api === "openai-completions" ? "codex_cli_rs" : undefined);
+			assert.equal(headers["x-codex-turn-metadata"], undefined);
+			assert.ok(isObjectRecord(body));
+			assert.equal(body.client_metadata, undefined);
+			unregisterManagedProvider(pi, codexId);
+		}
 	} finally {
 		globalThis.fetch = originalFetch;
 		await closeLocalProxyServer();

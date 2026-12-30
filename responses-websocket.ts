@@ -155,7 +155,8 @@ export class ResponsesSockets {
 					const line = /[\r\n]/.test(frame) ? JSON.stringify(event) : frame;
 					controller.enqueue(encoder.encode(`data: ${line}\n\n`));
 					if (terminal.includes(event.type)) {
-						release(event.type === "response.completed");
+						// A per-turn handshake cannot serve the next turn. Don't keep it idle.
+						release(event.type === "response.completed" && !headers.has("x-codex-turn-metadata"));
 						controller.close();
 					}
 				};

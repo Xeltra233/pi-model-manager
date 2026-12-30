@@ -32,7 +32,8 @@ OpenAI (openai)
   api       Responses · headers Auto→Codex · auth env
   models    gpt-5.6-sol, gpt-5.6-terra
 
-↑↓ 选择   Enter 进入   N 新建接入   D 删除接入   H 请求头   Esc 退出   / 搜索
+↑↓ 选择   Enter 进入   N 新建接入   D 删除接入   H 请求头管理   R 刷新配置
+L 语言 / Language   Esc 退出   / 搜索
 ────────────────────────────────────────────────────────────────────────────────────────
 ```
 
@@ -185,6 +186,7 @@ pi install npm:pi-model-manager
    | `N` | Create a provider and its first model |
    | `D` | Delete the selected provider |
    | `H` | Manage reusable header profiles |
+   | `R` | Reload local provider and model settings for this session |
    | `L` | Switch the UI language (Simplified Chinese / English); the choice applies immediately and is saved |
    | `/` | Search the current list; `Tab` leaves the input while keeping the filter, `Esc` clears it |
    | `Esc` | Go back or exit |
@@ -193,7 +195,7 @@ pi install npm:pi-model-manager
 
 4. In an editor, use `↑` / `↓` to select a field and press `Enter` to edit it. Toggle switch fields in place with `←` / `→`, then press `Ctrl+S` to save.
 
-Saving updates and enables the model, but it does not force the current session to switch models.
+Saving updates the selected model in place if its provider and model ID are unchanged. After editing `models.json` or `state.json` outside the panel, wait for the current request to finish, then press `R` on the dashboard or run `/model-manager refresh`. This reloads local settings, not the upstream model list or extension code.
 
 ## Provider and model configuration
 
@@ -238,14 +240,14 @@ Model capabilities include:
 | Recommended | Claude Code for Anthropic Messages, Codex for OpenAI Completions/Responses, and no identity headers for other protocols |
 | Disabled | Adds no extension-managed client identity headers |
 | Claude Code | Uses the built-in Claude Code compatibility headers and adds required Anthropic request metadata |
-| Codex | Uses the built-in Codex TUI compatibility headers |
+| Codex | Uses the built-in Codex CLI compatibility headers |
 | Custom | Uses a reusable JSON header set created in the header-profile panel |
 
 The current built-in values contain no authentication material: Claude Code comes from a sanitized real client request, and Codex is derived locally from official source rules.
 
 - Claude Code `2.1.278`
-- Codex TUI `0.177.4`: the User-Agent is derived on the local machine from openai/codex `rust-v0.177.4` source rules (OS version, architecture, terminal detection, app-server suffix), and the profile also carries `x-codex-exclude`, `x-codex-exclude-stream-fields`, and `x-codex-beta-features`. Chat Completions applies only the header template, and model-list requests do not receive session headers.
-- Managed Responses models using Codex directly or via Recommended use the Pi session for session headers and caching. When `metadata` is unset, `pi_session_id` and a per-call `pi_turn_id` are included and survive WS fallback. Tool, storage and reasoning defaults never replace explicit parameters.
+- Codex CLI `0.177.4`: the `codex_cli_rs` User-Agent reflects the local OS, architecture and terminal. Chat Completions uses the static template only. Model discovery adds no session or turn identifiers.
+- For managed Responses models using Codex or Recommended, the headers and `client_metadata` share the same turn data. Concurrent calls get different turns; a WebSocket fallback to HTTP keeps the same turn. If `metadata` is absent, it includes `pi_session_id` and `pi_turn_id`. Explicit options are preserved and no cache key is added when caching is disabled.
 - On startup, stale Codex headers stored for managed providers in `models.json` are converged to the current built-in values and the active model in the current session is refreshed, so no provider re-save is needed; other native headers are preserved.
 
 These fields do not replace an API key. The extension does not generate official installation identities or attestations. Without a host session ID, it uses an in-memory identifier reset on session start. The public repository and npm package contain **no request-capture tooling, user captures, authentication headers, or machine-local state**. Disable identity headers or create a custom profile if a built-in profile does not fit your endpoint.

@@ -46,7 +46,7 @@ test("自定义 beta 保留原值，显式字段覆盖内置模板且同名头�
 test("Codex 推荐身份头按官方推导规则生成 UA，会话标识由传输层按请求补齐", () => {
 	const headers = getClientHeadersForProfile("recommended", "openai-responses", {});
 	assert.deepEqual(headers, {
-		originator: "codex-tui",
+		originator: "codex_cli_rs",
 		"user-agent": buildCodexUserAgent(),
 		"x-codex-exclude": "tools,usage.attribution",
 		"x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
@@ -65,7 +65,7 @@ test("Codex UA 按 terminal-detection 顺序解析终端 token 并规范化非�
 	assert.equal(getCodexTerminalToken({ ...base, VTE_VERSION: "7400" }), "VTE/7400");
 	assert.equal(getCodexTerminalToken({ ...base, TERM_PROGRAM: "my terminal", TERM_PROGRAM_VERSION: "1.0 beta" }), "my_terminal/1.0_beta");
 	assert.equal(getCodexTerminalToken({}), "unknown");
-	assert.match(buildCodexUserAgent(), /^codex-tui\/0\.177\.4 \([^;()]+; [^()]+\) \S+ \(codex-tui; 0\.177\.4\)$/);
+	assert.match(buildCodexUserAgent(), /^codex_cli_rs\/0\.177\.4 \([^;()]+; [^()]+\) \S+$/);
 });
 
 test("Codex 会话标识为时间有序 UUIDv7 且同一进程内稳定", () => {
@@ -74,8 +74,16 @@ test("Codex 会话标识为时间有序 UUIDv7 且同一进程内稳定", () => 
 	const second = getCodexSessionIdentity();
 	assert.deepEqual(first, second);
 	const uuidV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-	for (const value of [first.sessionId, first.threadId, first.windowId]) assert.match(value, uuidV7);
-	assert.equal(new Set([first.sessionId, first.threadId, first.windowId]).size, 3);
+	assert.match(first.sessionId, uuidV7);
+	assert.match(first.contextWindowId, uuidV7);
+	assert.match(first.installationId, /^[0-9a-f-]{14}4[0-9a-f-]{21}$/);
+	assert.equal(first.windowId, `${first.sessionId}:0`);
+	const host = getCodexSessionIdentity("pi-session");
+	assert.equal(host.installationId, first.installationId);
+	assert.notEqual(host.contextWindowId, first.contextWindowId);
+	assert.equal(getCodexSessionIdentity("pi-session").contextWindowId, host.contextWindowId);
+	resetCodexSessionIdentity();
+	assert.notEqual(getCodexSessionIdentity().sessionId, first.sessionId);
 	assert.ok(createCodexUuidV7(1000) < createCodexUuidV7(2000), "时间戳前导保证单调");
 	assert.notEqual(createCodexUuidV7(1000), createCodexUuidV7(1000));
 });
@@ -84,28 +92,50 @@ test("Codex Responses 保留调用方参数、关闭缓存及无工具请求的�
 	const original = { model: "demo", store: true, tool_choice: "none", parallel_tool_calls: false,
 		tools: [{ type: "function" }], reasoning: { effort: "high" }, include: ["custom"],
 		metadata: { label: "caller" }, prompt_cache_key: "explicit", service_tier: "priority" };
-	assert.deepEqual(completeCodexResponsesPayload(Object.freeze(original), "demo", "session", true), original);
-	assert.equal(completeCodexResponsesPayload(original, "other", "session", true), original);
-	const minimal = completeCodexResponsesPayload({ model: "demo" }, "demo", "session", false);
-	assert.ok(minimal && typeof minimal === "object");
+	const identity = getCodexSessionIdentity("session");
+	const completed = completeCodexResponsesPayload(Object.freeze(original), "demo", identity, true)!;
+	const { client_metadata, ...rest } = completed.payload;
+	assert.deepEqual(rest, original);
+	assert.equal(JSON.parse(completed.turn).reasoning_effort, "high");
+	assert.equal(completeCodexResponsesPayload(original, "other", identity, true), undefined);
+	assert.equal(completeCodexResponsesPayload({ ...original, client_metadata }, "demo", identity, true), undefined);
+	const { payload: minimal } = completeCodexResponsesPayload({ model: "demo" }, "demo", identity, false)!;
 	assert.ok(!("prompt_cache_key" in minimal) && !("tool_choice" in minimal) && !("parallel_tool_calls" in minimal));
-	assert.ok(!("client_metadata" in minimal));
+	assert.ok(!("include" in minimal));
 });
 
-test("withCodexSessionHeaders 只补齐 Codex 身份缺失的会话头", () => {
-	const identity = getCodexSessionIdentity();
-	const filled = withCodexSessionHeaders({ originator: "codex-tui", "user-agent": "ua" })!;
-	assert.equal(filled["session-id"], identity.sessionId);
-	assert.equal(filled["thread-id"], identity.threadId);
-	assert.equal(filled["x-client-request-id"], identity.threadId);
-	assert.equal(filled["x-codex-window-id"], identity.windowId);
-	const explicit = withCodexSessionHeaders({ originator: "codex-tui", "Thread-Id": "caller-thread", "x-codex-window-id": "caller-window" })!;
-	assert.equal(explicit["x-client-request-id"], "caller-thread");
-	assert.equal(explicit["x-codex-window-id"], "caller-window");
-	assert.equal(explicit["session-id"], identity.sessionId);
-	const other = { originator: "my-gateway", "user-agent": "ua" };
-	assert.equal(withCodexSessionHeaders(other), other, "非 Codex 身份不注入");
-	assert.equal(withCodexSessionHeaders(undefined), undefined);
+test("Codex 请求头和请求体复用同一轮，非 ASCII 模型名可无损传输", () => {
+	const identity = getCodexSessionIdentity("host");
+	const model = "模型-测试";
+	const { payload, turn } = completeCodexResponsesPayload({ model }, model, identity, true)!;
+	const headers = new Headers();
+	withCodexSessionHeaders(headers, identity, turn);
+	const parsed = JSON.parse(turn);
+	assert.equal(parsed.model, model);
+	assert.equal(parsed.reasoning_effort, undefined);
+	assert.equal(parsed.context_window_id, identity.contextWindowId);
+	assert.equal(parsed.thread_id, "host");
+	assert.equal(parsed.window_id, "host:0");
+	assert.equal(parsed.installation_id, identity.installationId);
+	assert.equal(parsed.root_turn_id, parsed.turn_id);
+	assert.equal(payload.prompt_cache_key, "host");
+	assert.equal(headers.get("x-client-request-id"), "host");
+	assert.deepEqual(payload.client_metadata, {
+		session_id: headers.get("session-id"), thread_id: headers.get("thread-id"),
+		turn_id: parsed.turn_id, root_turn_id: parsed.turn_id,
+		"x-codex-window-id": headers.get("x-codex-window-id"),
+		"x-codex-installation-id": headers.get("x-codex-installation-id"),
+		"x-codex-turn-metadata": headers.get("x-codex-turn-metadata"),
+	});
+});
+
+test("Codex 静态模板不复用采集时的会话或轮次，保留其它显式字段", () => {
+	const captured = { "Session-Id": "old", "X-Codex-Turn-Metadata": "old", "X-Codex-Window-Id": "old", "X-Extra": "keep" };
+	for (const api of ["openai-responses", "openai-completions"] as const) {
+		assert.deepEqual(getClientHeadersForProfile("codex-cli", api, {}, {
+			"codex-cli": { capturedAt: "2026-01-01", headers: captured },
+		}), { ...getClientHeadersForProfile("codex-cli", api, {}), "x-extra": "keep" });
+	}
 });
 
 async function seed(managed: boolean, tier = "priority", preferWebsockets?: boolean) {

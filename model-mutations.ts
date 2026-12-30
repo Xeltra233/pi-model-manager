@@ -21,7 +21,8 @@ import {
 	replaceProviderInEnabledModelsForNextPiStart,
 	verifyNativeModelAvailable,
 } from "./models-json-sync.ts";
-import { reconcileProvider, unregisterManagedProvider } from "./provider-registrar.ts";
+import { reconcileProvider, registerAllFromState, unregisterManagedProvider } from "./provider-registrar.ts";
+import { invalidateStateCache, readCachedState } from "./state-cache.ts";
 import { withModelRescue } from "./rescue.ts";
 import { deleteModelFromDocument, deleteProviderFromDocument, getModelFullId, upsertModelInDocument, upsertProviderInDocument } from "./state-document.ts";
 import type { StateDocument, StoredProvider } from "./types.ts";
@@ -29,6 +30,36 @@ import type { createModelDraftForStoredProvider, createProviderDraft } from "./s
 
 type ProviderDraft = ReturnType<typeof createProviderDraft>;
 type ModelDraft = ReturnType<typeof createModelDraftForStoredProvider>;
+
+/** 只重读配置。Pi 注册原生接入时会重新绑定当前同名模型，不需要切换模型或重启会话。 */
+export async function refreshModelConfiguration(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<StateDocument | undefined> {
+	if (!ctx.isIdle()) {
+		ctx.ui.notify(t("请等当前请求结束后再刷新配置"), "warning");
+		return;
+	}
+	try {
+		invalidateStateCache();
+		const state = await readCachedState();
+		const active = ctx.model;
+		const result = await ctx.modelRegistry.refresh({ allowNetwork: false });
+		if (result.aborted || result.errors.size || ctx.modelRegistry.getError()) {
+			ctx.ui.notify(t("模型目录刷新失败，请检查 models.json"), "error");
+			return;
+		}
+		const warnings = await registerAllFromState(pi, state);
+		if (warnings.length) {
+			ctx.ui.notify(t("有 {count} 个接入未能刷新，请检查接入配置", { count: warnings.length }), "warning");
+		} else if (active && !ctx.modelRegistry.find(active.provider, active.id)) {
+			ctx.ui.notify(t("当前模型已不在配置中，请用 /model 重新选择"), "warning");
+		} else {
+			ctx.ui.notify(t("已刷新模型配置"), "info");
+		}
+		return state;
+	} catch {
+		// JSON 解析错误可能带有配置内容，不能直接显示。
+		ctx.ui.notify(t("刷新配置失败，请检查 models.json 和 state.json 后重试"), "error");
+	}
+}
 
 async function assertProviderIsEditable(providerId: string): Promise<void> {
 	if (await isBuiltinProviderId(providerId)) {
@@ -73,7 +104,7 @@ async function reconcilePersistedProviderRuntime(
 	try {
 		await reconcileProvider(pi, providerId, provider, document.requestHeaderProfiles, document.clientHeaderCaptures);
 	} catch (error) {
-		throw new Error(t("models.json/state.json 已保存，但当前会话接入刷新失败：{error}。可执行 /reload 重试。", { error: formatUnknownError(error) }));
+		throw new Error(t("models.json/state.json 已保存，但当前会话接入刷新失败：{error}。可执行 /model-manager refresh 重试。", { error: formatUnknownError(error) }));
 	}
 }
 

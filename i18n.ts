@@ -244,6 +244,13 @@ const ENGLISH_MESSAGES = {
 
 	"模型接入与请求配置 / Model and provider settings": "Model and provider settings / 模型接入与请求配置",
 	"/model-manager 需要 TUI 交互模式": "/model-manager requires interactive TUI mode",
+	"刷新配置": "Refresh config",
+	"请等当前请求结束后再刷新配置": "Wait for the current request to finish before refreshing.",
+	"模型目录刷新失败，请检查 models.json": "Could not refresh the model catalog. Check models.json.",
+	"有 {count} 个接入未能刷新，请检查接入配置": "Failed to refresh {count} provider(s). Check the provider settings.",
+	"当前模型已不在配置中，请用 /model 重新选择": "The current model is no longer configured. Select another with /model.",
+	"已刷新模型配置": "Model configuration refreshed",
+	"刷新配置失败，请检查 models.json 和 state.json 后重试": "Refresh failed. Check models.json and state.json and try again.",
 
 	"可先返回上一级选择“快速模板”，也可在这里填写：": "Return to Quick template first, or enter headers here:",
 
@@ -299,7 +306,7 @@ const ENGLISH_MESSAGES = {
 	"{messagePrefix} {fullId}（{availability}）": "{messagePrefix} {fullId} ({availability})",
 	"已保存模型 {fullId}，但启用校验有警告：\n- {warnings}": "Saved model {fullId}, but availability verification reported warnings:\n- {warnings}",
 	"已保存模型 {fullId}，但启用同步/校验失败：{error}": "Saved model {fullId}, but availability synchronization/verification failed: {error}",
-	"models.json/state.json 已保存，但当前会话接入刷新失败：{error}。可执行 /reload 重试。": "models.json/state.json were saved, but the current session provider refresh failed: {error}. Run /reload to retry.",
+	"models.json/state.json 已保存，但当前会话接入刷新失败：{error}。可执行 /model-manager refresh 重试。": "models.json/state.json were saved, but the current session provider refresh failed: {error}. Run /model-manager refresh to retry.",
 	"已保存接入 {providerId}": "Saved provider {providerId}",
 	"已同步项目 enabledModels 中的接入重命名": "Synchronized the provider rename in project enabledModels",
 	"已同步全局 enabledModels 中的接入重命名": "Synchronized the provider rename in global enabledModels",

@@ -71,11 +71,14 @@ test("真实 Pi：四协议发现保留端点和显式头，失败不猜地址�
 		});
 		assert.deepEqual(codexOutcome, { status: "loaded", modelIds: ["test-model"] });
 		const codexRequest = captured.at(-1)!;
-		assert.equal(codexRequest.headers.originator, "codex-tui");
+		assert.equal(codexRequest.headers.originator, "codex_cli_rs");
 		assert.equal(codexRequest.headers["user-agent"], buildCodexUserAgent());
 		assert.equal(codexRequest.headers["x-codex-exclude"], "tools,usage.attribution");
 		assert.equal(codexRequest.headers["x-codex-exclude-stream-fields"], "delta.sequence_number,reasoning.added.encrypted_content");
 		assert.equal(codexRequest.headers["x-codex-beta-features"], "remote_compaction_v2");
+		for (const key of ["session-id", "thread-id", "x-codex-window-id", "x-codex-installation-id", "x-codex-turn-metadata"]) {
+			assert.equal(codexRequest.headers[key], undefined);
+		}
 		api = "anthropic-messages";
 		for (status of [401, 404, 429, 503]) {
 			const before = captured.length;
