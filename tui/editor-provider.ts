@@ -84,7 +84,7 @@ function cycleOpenAIResponsesStreamCompletionMode(
 
 function formatHeaderLabel(api: ProviderDraft["api"], profile: ClientHeaderProfileId, label: string): string {
 	if (api !== "openai-responses" || resolveClientHeaderProfile(profile, api) !== "codex-cli") return label;
-	const codex = t("Codex · 自动补全 Codex 指纹（仅请求头）");
+	const codex = t("Codex · 会话请求头与请求体");
 	return profile === "recommended" ? `${getClientHeaderProfileLabel(profile)} → ${codex}` : codex;
 }
 

@@ -72,7 +72,7 @@ Ctrl+S 保存并同步 models.json；不切换当前会话模型
   代理地址        关闭时不使用
   API key         $OPENAI_API_KEY
   认证头          默认
-  请求头          自动推荐 → Codex · 自动补全 Codex 指纹（仅请求头）
+  请求头          自动推荐 → Codex · 会话请求头与请求体
 
 ↑↓ 选择   ←→ 切换选项   Enter 编辑   Ctrl+S 保存并同步   Esc 返回
 ────────────────────────────────────────────────────────────────────────────────────────
@@ -244,10 +244,11 @@ Model capabilities include:
 The current built-in values contain no authentication material: Claude Code comes from a sanitized real client request, and Codex is derived locally from official source rules.
 
 - Claude Code `2.1.278`
-- Codex TUI `0.177.4`: the User-Agent is derived on the local machine from openai/codex `rust-v0.177.4` source rules (OS version, architecture, terminal detection, app-server suffix), and the profile also carries `x-codex-exclude`, `x-codex-exclude-stream-fields`, and `x-codex-beta-features`. For OpenAI Responses, selecting Codex directly or via Recommended shows “Codex fingerprint: auto (headers only)” in the provider editor. Only Responses model requests using the Codex identity receive session headers. Chat Completions applies only the header template, and model-list requests do not receive session headers.
+- Codex TUI `0.177.4`: the User-Agent is derived on the local machine from openai/codex `rust-v0.177.4` source rules (OS version, architecture, terminal detection, app-server suffix), and the profile also carries `x-codex-exclude`, `x-codex-exclude-stream-fields`, and `x-codex-beta-features`. Chat Completions applies only the header template, and model-list requests do not receive session headers.
+- Managed Responses models using Codex directly or via Recommended use the Pi session for session headers and caching. When `metadata` is unset, `pi_session_id` and a per-call `pi_turn_id` are included and survive WS fallback. Tool, storage and reasoning defaults never replace explicit parameters.
 - On startup, stale Codex headers stored for managed providers in `models.json` are converged to the current built-in values and the active model in the current session is refreshed, so no provider re-save is needed; other native headers are preserved.
 
-These headers only help API gateways that require a recognized client identity; they do not replace an API key. The official Codex client also sends installation-scoped, turn-scoped, and attestation metadata; this extension has no matching Codex lifecycle, so it does not fabricate those fields and does not persist session identifiers — they are regenerated when the process restarts. The public repository and npm package contain **no request-capture tooling, user captures, authentication headers, or machine-local state**. Disable identity headers or create a custom profile if a built-in profile does not fit your endpoint.
+These fields do not replace an API key. The extension does not generate official installation identities or attestations. Without a host session ID, it uses an in-memory identifier reset on session start. The public repository and npm package contain **no request-capture tooling, user captures, authentication headers, or machine-local state**. Disable identity headers or create a custom profile if a built-in profile does not fit your endpoint.
 Custom profiles reject authentication-related sensitive headers. Put authentication material in the provider's API-key setting instead.
 
 Explicit native headers override built-in templates; selecting a custom profile gives its values final priority. Header names are merged case-insensitively. Custom `anthropic-beta` lists are preserved in full, including when Adaptive Thinking is enabled.

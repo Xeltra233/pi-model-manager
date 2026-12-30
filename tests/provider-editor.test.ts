@@ -54,7 +54,7 @@ function openEditor(draft: ProviderDraft) {
 	return { outcome, get menu() { assert.ok(component); return component; } };
 }
 
-test("仅 Responses 的推荐和手选 Codex 标注指纹，切到 Chat 立即移除", async () => {
+test("仅 Responses 的推荐和手选 Codex 标注会话请求头与请求体，切到 Chat 立即移除", async () => {
 	const editor = openEditor(createResponsesDraft());
 	const text = () => editor.menu.render(80).join("\n");
 	const select = async (key: string) => {
@@ -62,18 +62,18 @@ test("仅 Responses 的推荐和手选 Codex 标注指纹，切到 Chat 立即�
 		editor.menu.handleInput(Key.enter);
 		await nextTick();
 	};
-	assert.match(text(), /自动推荐 → Codex · 自动补全 Codex 指纹（仅请求头）/);
+	assert.match(text(), /自动推荐 → Codex · 会话请求头与请求体/);
 	await select(Key.end);
-	assert.match(text(), /Codex · 自动补全 Codex 指纹/);
-	assert.doesNotMatch(text(), /(?:不添加|ClaudeCode).*指纹/);
+	assert.match(text(), /Codex · 会话请求头与请求体/);
+	assert.doesNotMatch(text(), /(?:不添加|ClaudeCode).*会话请求头/);
 	await select(Key.end);
-	assert.match(text(), /请求头\s+Codex · 自动补全 Codex 指纹/);
+	assert.match(text(), /请求头\s+Codex · 会话请求头与请求体/);
 	await select(Key.home);
 	await select(Key.down);
 	assert.match(text(), /openai-completions/);
-	assert.doesNotMatch(text(), /指纹/);
+	assert.doesNotMatch(text(), /会话请求头|指纹/);
 	await select(Key.end);
-	assert.doesNotMatch(text(), /指纹/);
+	assert.doesNotMatch(text(), /会话请求头|指纹/);
 	editor.menu.handleInput(Key.escape);
 	await nextTick();
 	editor.menu.handleInput(Key.escape);
@@ -87,8 +87,8 @@ test("英文提示区分 Codex 与其他请求头", async (t) => {
 		const { menu, outcome } = openEditor({ ...createResponsesDraft(), clientHeaderProfile });
 		const text = menu.render(80).join("\n");
 		if (clientHeaderProfile === "recommended" || clientHeaderProfile === "codex-cli") {
-			assert.ok(text.includes("Codex fingerprint: auto (headers only)"));
-		} else assert.doesNotMatch(text, /fingerprint|指纹/);
+			assert.ok(text.includes("Codex · session headers and body"));
+		} else assert.doesNotMatch(text, /session headers and body|fingerprint|指纹/);
 		menu.handleInput(Key.escape);
 		await outcome;
 	}

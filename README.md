@@ -72,7 +72,7 @@ Ctrl+S 保存并同步 models.json；不切换当前会话模型
   代理地址        关闭时不使用
   API key         $OPENAI_API_KEY
   认证头          默认
-  请求头          自动推荐 → Codex · 自动补全 Codex 指纹（仅请求头）
+  请求头          自动推荐 → Codex · 会话请求头与请求体
 
 ↑↓ 选择   ←→ 切换选项   Enter 编辑   Ctrl+S 保存并同步   Esc 返回
 ────────────────────────────────────────────────────────────────────────────────────────
@@ -248,10 +248,11 @@ Anthropic 标准端点在写入 `models.json` 时转换为 Pi 原生 SDK 所需�
 当前内置值不含认证信息：Claude Code 来自真实客户端请求脱敏，Codex 由官方源码规则在本机推导。
 
 - Claude Code `2.1.278`
-- Codex TUI `0.177.4`：按 openai/codex `rust-v0.177.4` 的源码规则在本机推导 User-Agent（系统版本、架构、终端探测、app-server 后缀），并附带 `x-codex-exclude`、`x-codex-exclude-stream-fields` 与 `x-codex-beta-features`。OpenAI Responses 手选 Codex 或自动推荐为 Codex 时，接入编辑器会标注「自动补全 Codex 指纹（仅请求头）」。只有使用 Codex 身份的 Responses 模型请求会补齐会话请求头；Chat Completions 只应用请求头模板，模型列表请求也不补会话标识。
+- Codex TUI `0.177.4`：按 openai/codex `rust-v0.177.4` 的源码规则在本机推导 User-Agent（系统版本、架构、终端探测、app-server 后缀），并附带 `x-codex-exclude`、`x-codex-exclude-stream-fields` 与 `x-codex-beta-features`。Chat Completions 只应用请求头模板，模型列表请求不补会话标识。
+- 托管 Responses 接入选择 Codex 或自动推荐为 Codex 时，使用 Pi 会话标识补齐会话头和缓存键。未指定 `metadata` 时附带 `pi_session_id` 和每次调用独立的 `pi_turn_id`，WS 回退 HTTP 沿用同一轮。按需补齐工具调用、存储和推理输出默认值，不覆盖显式参数。
 - 启动时，受管理 Provider 在 `models.json` 中残留的旧 Codex 请求头会自动收敛为当前内置值，并刷新当前会话已选中的模型，不需要重新保存 Provider；其它原生请求头保持原样。
 
-这些值只用于兼容需要识别客户端身份的 API 中转，不代替 API key。Codex 官方还会发送安装级、turn 级与证明类动态元数据；扩展没有对应的 Codex 生命周期，不会伪造这些字段，也不保存会话标识，重启进程即重新生成。公开仓库和 npm 包**不包含请求捕获工具、用户抓包、认证头或本机状态**。如果内置值不适合你的服务，请关闭身份头或创建自定义请求头。
+这些值不代替 API key。扩展不生成官方安装身份或鉴权证明；没有宿主会话 ID 时使用内存标识，切换会话时重置。公开仓库和 npm 包**不包含请求捕获工具、用户抓包、认证头或本机状态**。不需要这些字段时，请关闭身份头或创建自定义请求头。
 自定义请求头会拒绝认证类敏感字段；认证信息应放在接入的 API key 配置中。
 
 显式原生请求头覆盖内置模板；选择自定义请求头时，自定义值拥有最终优先级。同名字段按大小写不敏感方式合并。自定义 `anthropic-beta` 清单完整保留，Adaptive Thinking 不会修改它。

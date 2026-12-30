@@ -64,16 +64,20 @@ function provider(api: ApiKind, baseUrl: string): StoredProvider {
 
 test("真实 Pi：WS 首帧 503 时保留原请求并只回退一次，同接入其他模型仍用 WS", { skip: !realRuntime, timeout: 10_000 }, async () => {
 	const calls: string[] = [];
+	const turns: { session: string | undefined; payload: Record<string, unknown> }[] = [];
 	const server = createServer(async (req, res) => {
 		let body = "";
 		for await (const chunk of req) body += chunk;
 		const payload = JSON.parse(body);
+		turns.push({ session: req.headers["session-id"]?.toString(), payload });
 		calls.push(`${req.method} ${req.url} ${payload.model} ${payload.stream} ${payload.service_tier} ${req.headers["x-test-client"]}`);
 		res.writeHead(200, { "content-type": "text/event-stream" }).end(sse("openai-responses"));
 	});
 	const ws = new WebSocketServer({ server });
-	ws.on("connection", (client) => client.on("message", (raw) => {
-		const { model, service_tier } = JSON.parse(String(raw));
+	ws.on("connection", (client, req) => client.on("message", (raw) => {
+		const payload = JSON.parse(String(raw));
+		turns.push({ session: req.headers["session-id"]?.toString(), payload });
+		const { model, service_tier } = payload;
 		calls.push(`WS ${model} ${service_tier}`);
 		if (model === "gpt-5.2") {
 			client.send(JSON.stringify({ type: "error", status: 503, error: { message: "WebSocket not supported for this model" } }));
@@ -107,6 +111,51 @@ test("真实 Pi：WS 首帧 503 时保留原请求并只回退一次，同接入
 			assert.equal(result.content.find((block) => block.type === "text")?.text, "ok");
 		}
 		assert.deepEqual(calls, ["WS gpt-5.2 priority", "POST /v1/responses gpt-5.2 true priority user-value", "WS working priority"]);
+		assert.ok(turns.every(({ payload }) => payload.metadata === undefined));
+		for (const profile of ["recommended", "codex-cli"] as const) {
+			config.clientHeaderProfile = profile;
+			await reconcileProvider(pi, id, config);
+			const selected = runtime.getModel(id, "gpt-5.2")!;
+			const ids = new Set<string>();
+			for (const sessionId of ["pi-one", "pi-one", "pi-two"]) {
+				turns.length = 0;
+				const result = await runtime.streamSimple(selected, context, { sessionId, reasoning: "high",
+					onPayload: async (payload) => {
+						assert.ok(isObjectRecord(payload));
+						return { ...payload, service_tier: "priority" };
+					},
+				}).result();
+				assert.equal(result.stopReason, "stop", result.errorMessage);
+				assert.deepEqual(turns.map((turn) => turn.session), [sessionId, sessionId]);
+				const [wsTurn, httpTurn] = turns;
+				const { metadata } = wsTurn!.payload;
+				assert.ok(isObjectRecord(metadata) && typeof metadata.pi_turn_id === "string");
+				assert.equal(metadata.pi_session_id, sessionId);
+				assert.ok(!ids.has(metadata.pi_turn_id));
+				ids.add(metadata.pi_turn_id);
+				assert.deepEqual(httpTurn!.payload.metadata, metadata);
+				assert.equal(httpTurn!.payload.prompt_cache_key, sessionId);
+				assert.equal(httpTurn!.payload.service_tier, "priority");
+				assert.equal(httpTurn!.payload.tool_choice, "auto");
+				assert.equal(httpTurn!.payload.parallel_tool_calls, true);
+				assert.equal(httpTurn!.payload.store, false);
+				assert.deepEqual(httpTurn!.payload.include, ["reasoning.encrypted_content"]);
+			}
+		}
+		config.models[0]!.preferWebsockets = false;
+		await reconcileProvider(pi, id, config);
+		const direct = runtime.getModel(id, "gpt-5.2")!;
+		turns.length = 0;
+		const noCache = await runtime.streamSimple(direct, context, { sessionId: "uncached", cacheRetention: "none" }).result();
+		assert.equal(noCache.stopReason, "stop", noCache.errorMessage);
+		assert.equal(turns.length, 1);
+		assert.notEqual(turns[0]!.session, "uncached");
+		assert.equal(turns[0]!.payload.prompt_cache_key, undefined);
+		assert.ok(!JSON.stringify(turns[0]!.payload).includes("uncached"));
+		const explicit = await runtime.streamSimple(direct, context, { headers: { "Session-Id": "external-header" } }).result();
+		assert.equal(explicit.stopReason, "stop", explicit.errorMessage);
+		assert.equal(turns[1]!.session, "external-header");
+		assert.ok(!JSON.stringify(turns[1]!.payload).includes("external-header"));
 	} finally {
 		unregisterManagedProvider(pi, id);
 		ws.close();

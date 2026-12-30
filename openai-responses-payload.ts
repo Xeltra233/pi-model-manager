@@ -2,6 +2,7 @@
 //
 // 为受管理的 Responses 接入提取首条系统规则，保持顶层 instructions 的接入约定。
 
+import { randomUUID } from "node:crypto";
 import { isObjectRecord } from "./common.ts";
 import type { StateDocument } from "./types.ts";
 
@@ -59,6 +60,22 @@ function normalizeOpenAIResponsesInstructionsPayload(payload: unknown): PayloadR
 		instructions,
 		input: input.slice(1),
 	};
+}
+
+/** Standard Responses fields only. Pi builds this once, before selecting WS or HTTP. */
+export function completeCodexResponsesPayload(payload: unknown, modelId: string, sessionId: string, cacheEnabled: boolean): unknown {
+	if (!isObjectRecord(payload) || payload.model !== modelId) return payload;
+	const next = { ...payload };
+	if (next.store === undefined) next.store = false;
+	if (next.include === undefined && isObjectRecord(next.reasoning)) next.include = ["reasoning.encrypted_content"];
+	if (Array.isArray(next.tools) && next.tools.length > 0) {
+		if (next.tool_choice === undefined) next.tool_choice = "auto";
+		if (next.parallel_tool_calls === undefined) next.parallel_tool_calls = true;
+	}
+	if (cacheEnabled && next.prompt_cache_key === undefined) next.prompt_cache_key = sessionId;
+	// Never overwrite application metadata or send a simulated installation / attestation.
+	if (next.metadata === undefined) next.metadata = { pi_session_id: sessionId, pi_turn_id: randomUUID() };
+	return next;
 }
 
 export function normalizeManagedOpenAIResponsesPayload(

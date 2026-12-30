@@ -145,7 +145,7 @@ export function createCodexUuidV7(now: number = Date.now()): string {
 
 let sessionIdentity: CodexSessionIdentity | undefined;
 
-/** 进程级会话标识：一次 Pi 会话内保持稳定，与官方客户端的会话一致性要求相同。 */
+/** 没有宿主会话 ID 时使用；切换 Pi 会话时重置，不写入模型配置。 */
 export function getCodexSessionIdentity(): CodexSessionIdentity {
 	sessionIdentity ??= {
 		sessionId: createCodexUuidV7(),
@@ -155,7 +155,6 @@ export function getCodexSessionIdentity(): CodexSessionIdentity {
 	return sessionIdentity;
 }
 
-/** 测试用：丢弃已生成的进程级标识。 */
 export function resetCodexSessionIdentity(): void {
 	sessionIdentity = undefined;
 }
@@ -174,15 +173,17 @@ function findHeaderValue(headers: Record<string, string>, name: string): string 
  */
 export function withCodexSessionHeaders(
 	headers: Record<string, string> | undefined,
+	hostSessionId?: string,
 ): Record<string, string> | undefined {
 	if (!headers) return headers;
 	const originator = findHeaderValue(headers, "originator");
 	if (!originator || originator.trim().toLowerCase() !== CODEX_CLIENT_ORIGINATOR) return headers;
 	const identity = getCodexSessionIdentity();
 	const present = new Set(Object.keys(headers).map((name) => name.toLowerCase()));
-	const effectiveThreadId = findHeaderValue(headers, "thread-id") ?? findHeaderValue(headers, "x-client-request-id") ?? identity.threadId;
+	const sessionId = hostSessionId && /^[a-zA-Z0-9_-]{1,64}$/.test(hostSessionId) ? hostSessionId : undefined;
+	const effectiveThreadId = findHeaderValue(headers, "thread-id") ?? findHeaderValue(headers, "x-client-request-id") ?? sessionId ?? identity.threadId;
 	const additions: Record<string, string> = {
-		"session-id": findHeaderValue(headers, "session-id") ?? identity.sessionId,
+		"session-id": sessionId ?? identity.sessionId,
 		"thread-id": effectiveThreadId,
 		"x-client-request-id": effectiveThreadId,
 		"x-codex-window-id": findHeaderValue(headers, "x-codex-window-id") ?? identity.windowId,

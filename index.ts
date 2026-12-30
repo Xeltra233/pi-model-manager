@@ -14,6 +14,7 @@ import { DEFAULT_UI_LANGUAGE, joinLocalizedList, setUiLanguage, t } from "./i18n
 import { readUiLanguage } from "./ui-language-settings.ts";
 import { persistManagedConfiguration, recoverPendingConfigurationTransaction, migrateManagedEndpointConfiguration } from "./configuration-persistence.ts";
 import { resetClaudeCodeMetadataSession } from "./claude-code-compat.ts";
+import { resetCodexSessionIdentity } from "./presets/codex-client-identity.ts";
 import {
 	findAnthropicThinkingNormalizationTargets,
 	findProvidersNeedingBaseUrlNormalization,
@@ -70,6 +71,7 @@ export default async function modelManagerExtension(pi: ExtensionAPI): Promise<v
 	const requestPipeline = createRequestPipeline();
 	pi.on("session_start", async (event, ctx) => {
 		resetClaudeCodeMetadataSession();
+		resetCodexSessionIdentity();
 		const transportErrors: string[] = [];
 		let migratedBaseUrlProviderIds: string[] = [];
 		let alignedThinkingModelIds: string[] = [];

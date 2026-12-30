@@ -3,7 +3,8 @@
 import { lazyStream, type Provider } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { withCodexSessionHeaders } from "./presets/codex-client-identity.ts";
-import { mergeModelRequestHeaders } from "./presets/client-headers.ts";
+import { mergeModelRequestHeaders, resolveClientHeaderProfile } from "./presets/client-headers.ts";
+import { completeCodexResponsesPayload } from "./openai-responses-payload.ts";
 import { t } from "./i18n.ts";
 import { ResponsesSockets } from "./responses-websocket.ts";
 import { getProviderHttpProxyUrl, openTemporaryLocalProxyRoute } from "./local-proxy-service.ts";
@@ -119,10 +120,20 @@ export function createProviderTransport(runtime: ModelRuntime, native: Provider,
 		const resolved = await runtime.getAuth(model, { apiKey: options?.apiKey, env: options?.env, signal: options?.signal });
 		if (!resolved) throw new Error(t("请求认证解析失败"));
 		options = { ...options, headers: mergeModelRequestHeaders(options?.headers, resolved.auth.headers) };
-		// [喵喵喵]: Codex 的会话标识必须在模型请求层补齐；模型列表请求不参与，因此放在传输层而不是模板里。
-		if (model.api === "openai-responses") {
-			const withSession = withCodexSessionHeaders(options.headers);
-			if (withSession !== options.headers) options = { ...options, headers: withSession };
+		if (provider.managed && model.api === "openai-responses" && resolveClientHeaderProfile(provider.clientHeaderProfile, model.api) === "codex-cli") {
+			const cacheAllowed = options.cacheRetention !== "none";
+			const headers = withCodexSessionHeaders(options.headers, cacheAllowed ? options.sessionId : undefined);
+			// Only propagate a Pi-generated ID. Explicit headers can contain private gateway data.
+			if (headers && headers !== options.headers && options.headers?.["session-id"] === undefined) {
+				const sessionId = headers["session-id"]!;
+				const onPayload = options.onPayload;
+				const cacheEnabled = cacheAllowed && !(model.compat && "promptCacheKeyMode" in model.compat && model.compat.promptCacheKeyMode === "disabled");
+				options.onPayload = async (payload, selected) => {
+					const changed = await onPayload?.(payload, selected);
+					return completeCodexResponsesPayload(changed === undefined ? payload : changed, model.id, sessionId, cacheEnabled);
+				};
+			}
+			options.headers = headers;
 		}
 		// [喵喵喵]: models.json 会叠加在动态 provider 之上；还原用户侧 API 根地址，不能让原生持久化形式参与路径拼接。
 		const upstreamModel = { ...model, baseUrl: endpoint.baseUrl };

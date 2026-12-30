@@ -12,6 +12,7 @@ import {
 } from "../presets/codex-client-identity.ts";
 import { getClientHeadersForProfile, mergeModelRequestHeaders } from "../presets/client-headers.ts";
 import type { StoredModel, StoredProvider } from "../types.ts";
+import { completeCodexResponsesPayload } from "../openai-responses-payload.ts";
 
 const agentDir = await mkdtemp(resolve(".test-request-boundaries-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;
@@ -77,6 +78,18 @@ test("Codex 会话标识为时间有序 UUIDv7 且同一进程内稳定", () => 
 	assert.equal(new Set([first.sessionId, first.threadId, first.windowId]).size, 3);
 	assert.ok(createCodexUuidV7(1000) < createCodexUuidV7(2000), "时间戳前导保证单调");
 	assert.notEqual(createCodexUuidV7(1000), createCodexUuidV7(1000));
+});
+
+test("Codex Responses 保留调用方参数、关闭缓存及无工具请求的语义", () => {
+	const original = { model: "demo", store: true, tool_choice: "none", parallel_tool_calls: false,
+		tools: [{ type: "function" }], reasoning: { effort: "high" }, include: ["custom"],
+		metadata: { label: "caller" }, prompt_cache_key: "explicit", service_tier: "priority" };
+	assert.deepEqual(completeCodexResponsesPayload(Object.freeze(original), "demo", "session", true), original);
+	assert.equal(completeCodexResponsesPayload(original, "other", "session", true), original);
+	const minimal = completeCodexResponsesPayload({ model: "demo" }, "demo", "session", false);
+	assert.ok(minimal && typeof minimal === "object");
+	assert.ok(!("prompt_cache_key" in minimal) && !("tool_choice" in minimal) && !("parallel_tool_calls" in minimal));
+	assert.ok(!("client_metadata" in minimal));
 });
 
 test("withCodexSessionHeaders 只补齐 Codex 身份缺失的会话头", () => {

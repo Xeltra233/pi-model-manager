@@ -60,7 +60,7 @@ const ENGLISH_MESSAGES = {
 	"关闭": "Off",
 	"关闭时不使用": "Not used while off",
 	"自动推荐": "Recommended",
-	"Codex · 自动补全 Codex 指纹（仅请求头）": "Codex fingerprint: auto (headers only)",
+	"Codex · 会话请求头与请求体": "Codex · session headers and body",
 	"不添加": "Disabled",
 	"自定义请求头": "Custom headers",
 	"内联自定义请求头（{count}项）": "Inline custom headers ({count})",
