@@ -137,7 +137,7 @@ Ctrl+S 保存并启用模型；不切换当前会话模型
 - OpenAI Responses 模型的 **Fast mode** 可选关闭（默认）、Fast（`priority`）或 [Ultra Fast](https://developers.openai.com/api/docs/guides/ultrafast-mode)（`ultrafast`，费用更高，需要上游支持）。
 - **WebSocket** 默认开启，已有托管 Responses 模型也适用。仍填写 HTTP(S) API 根地址。握手失败，或首条消息报 503、明确拒绝 WebSocket 时，自动回退一次 HTTP 流式请求。已收到响应创建或输出事件后不再重发。可在模型编辑器单独关闭，与加速档位互不影响。
 - 为每个接入单独配置直连或 HTTP(S) 代理。
-- 提供自动推荐、禁用、Claude Code、Codex 和自定义请求头模式。
+- 提供自动推荐、禁用、Claude Code、Codex、OpenCode 和自定义请求头模式。
 - API key 支持字面值、`$ENV_VAR` / `${ENV_VAR}` 和 Pi 的 `!command` 引用。
 - 使用跨进程锁与可恢复双文件事务持久化配置，并在保存后重新注册受管理的 Provider。
 
@@ -245,6 +245,7 @@ Anthropic 标准端点在写入 `models.json` 时转换为 Pi 原生 SDK 所需�
 | 不添加 | 不添加扩展管理的客户端身份请求头 |
 | Claude Code | 使用内置 Claude Code 兼容请求头，并为 Anthropic 请求补充必要的兼容 metadata |
 | Codex | 使用内置 Codex CLI 兼容请求头 |
+| OpenCode | 四种协议均可手选 [OpenCode CLI 2.6.6](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/session/model-request.ts#L540-L549) 请求头。项目与会话标识仅在调用模型时生成，快速模板和模型列表只使用静态字段。 |
 | 自定义 | 使用在请求头面板中创建的可复用 JSON 请求头集合 |
 
 当前内置值不含认证信息：Claude Code 来自真实客户端请求脱敏，Codex 由官方源码规则在本机推导。

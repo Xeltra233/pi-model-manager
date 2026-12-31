@@ -12,6 +12,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { t } from "../i18n.ts";
 import { getApiKeyEnvVarName, getAuthStatusText, getProviderDisplayName } from "../state-document.ts";
 import { getClientHeaderProfileDisplay, getClientHeaderProfileLabel, resolveClientHeaderProfile } from "../presets/client-headers.ts";
+import { BUILT_IN_CLIENT_HEADER_PROFILES } from "../types.ts";
 import { redactUrlForDisplay } from "../sensitive-redaction.ts";
 import type {
 	ApiKind,
@@ -367,8 +368,7 @@ export function getBuiltInProfileChoices(): { id: Exclude<ClientHeaderProfileId,
 	return [
 		{ id: "recommended", label: t("自动推荐") },
 		{ id: "disabled", label: t("不添加") },
-		{ id: "claude-code", label: "ClaudeCode" },
-		{ id: "codex-cli", label: "Codex" },
+		...BUILT_IN_CLIENT_HEADER_PROFILES.map((id) => ({ id, label: getClientHeaderProfileLabel(id) })),
 	];
 }
 

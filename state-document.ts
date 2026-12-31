@@ -38,14 +38,13 @@ import type {
 	StoredRequestHeaderProfile,
 	ThinkingLevelMap,
 } from "./types.ts";
-import { DEFAULT_PROVIDER_HTTP_PROXY_URL, ZERO_COST } from "./types.ts";
+import { BUILT_IN_CLIENT_HEADER_PROFILES, DEFAULT_PROVIDER_HTTP_PROXY_URL, ZERO_COST } from "./types.ts";
 
 // ========== 小工具 ==========
 
 const API_KINDS: ApiKind[] = ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"];
 const ID_PATTERN = /^[A-Za-z0-9._-]+$/;
 const MAX_PROVIDER_ID_LENGTH = 48;
-const RESERVED_REQUEST_HEADER_PROFILE_IDS = new Set(["claude-code", "codex-cli", "claude-code-live", "codex-cli-live"]);
 
 function isApiKind(value: unknown): value is ApiKind {
 	return typeof value === "string" && API_KINDS.includes(value as ApiKind);
@@ -522,7 +521,9 @@ export function validateRequestHeaderProfileDraft(
 	const profileId = draft.profileId.trim();
 	if (!profileId) errors.push(t("请求头 ID 不能为空"));
 	else if (!ID_PATTERN.test(profileId)) errors.push(t("请求头 ID 只能包含字母、数字、点、下划线和连字符"));
-	else if (RESERVED_REQUEST_HEADER_PROFILE_IDS.has(profileId)) errors.push(t("请求头 ID 是插件内置保留名：{profileId}", { profileId }));
+	else if (profileId !== oldProfileId && BUILT_IN_CLIENT_HEADER_PROFILES.some((id) => profileId === id || profileId === `${id}-live`)) {
+		errors.push(t("请求头 ID 是插件内置保留名：{profileId}", { profileId }));
+	}
 	if (profileId && oldProfileId !== profileId && document.requestHeaderProfiles[profileId]) {
 		errors.push(t("请求头 ID 已存在：{profileId}", { profileId }));
 	}

@@ -137,7 +137,7 @@ Ctrl+S 保存并启用模型；不切换当前会话模型
 - **Fast mode** for OpenAI Responses: Off (default), Fast (`priority`), or [Ultra Fast](https://developers.openai.com/api/docs/guides/ultrafast-mode) (`ultrafast`, higher cost, requires upstream support).
 - **WebSocket** is on by default for new and existing managed Responses models. Keep the HTTP(S) base URL. A failed handshake or an initial error reporting 503 or unsupported WebSocket triggers one HTTP streaming fallback. Requests are not replayed after a response creation or output event. Turn WebSocket off per model independently of the speed tier.
 - Route each provider directly or through its own HTTP(S) proxy.
-- Use recommended, disabled, Claude Code, Codex, or custom client-header profiles.
+- Use recommended, disabled, Claude Code, Codex, OpenCode, or custom client-header profiles.
 - Reference API keys as literals, `$ENV_VAR` / `${ENV_VAR}`, or Pi `!command` values.
 - Persist configuration with a cross-process lock and recoverable two-file transactions, then re-register managed providers after saving.
 
@@ -241,6 +241,7 @@ Model capabilities include:
 | Disabled | Adds no extension-managed client identity headers |
 | Claude Code | Uses the built-in Claude Code compatibility headers and adds required Anthropic request metadata |
 | Codex | Uses the built-in Codex CLI compatibility headers |
+| OpenCode | Choose [OpenCode CLI 2.6.6](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/session/model-request.ts#L540-L549) for any of the four APIs. Only model requests add project and session IDs; discovery and quick templates use static headers. |
 | Custom | Uses a reusable JSON header set created in the header-profile panel |
 
 The current built-in values contain no authentication material: Claude Code comes from a sanitized real client request, and Codex is derived locally from official source rules.

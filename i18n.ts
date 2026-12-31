@@ -208,6 +208,7 @@ const ENGLISH_MESSAGES = {
 
 	"OpenAI 兼容端点使用的终端 Codex TUI 请求头。": "Terminal Codex TUI headers for OpenAI-compatible endpoints.",
 	"Anthropic 兼容端点常用的 ClaudeCode 请求头。": "Common ClaudeCode headers for Anthropic-compatible endpoints.",
+	"仅复制 CLI 静态头；需要会话标识时请在接入中选 OpenCode。": "Static CLI headers only. Select OpenCode in the provider editor for session IDs.",
 	"清空": "Clear",
 	"清空当前请求头，重新手动填写。": "Clear the current headers and enter them manually.",
 	"未抓包": "Not captured",
@@ -399,7 +400,7 @@ const ENGLISH_MESSAGES = {
 	"必须是非负数字": "must be a non-negative number",
 	"未知 thinking level": "unknown thinking level",
 	"不能使用插件内置请求头保留名": "cannot use a request-header name reserved by the plugin",
-	"只能保存 ClaudeCode/Codex 内置 profile 的抓包数据": "only captured data for the built-in ClaudeCode/Codex profiles can be saved",
+	"只能保存内置请求头的抓包数据": "only captures for built-in header profiles can be saved",
 	"根节点必须是对象": "root must be an object",
 	"不支持的版本：{version}": "unsupported version: {version}",
 	"models.json/state.json 正在事务更新或持续变化；请稍后重试。": "models.json/state.json is being updated by a transaction or changing continuously. Please try again shortly.",

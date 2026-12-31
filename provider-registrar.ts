@@ -40,13 +40,13 @@ function buildProviderConfig(
 	};
 }
 
-async function buildNativeProvider(providerId: string, provider: StoredProvider, config: ProviderConfig): Promise<Provider> {
+async function buildNativeProvider(pi: ExtensionAPI, providerId: string, provider: StoredProvider, config: ProviderConfig): Promise<Provider> {
 	// [喵喵喵]: 复用 Pi 的认证解析与多协议分派；临时 runtime 不读取用户认证或模型文件，也不刷新网络目录。
 	const runtime = await ModelRuntime.create({ credentials: emptyCredentialStore, modelsPath: null, allowModelNetwork: false, refreshOnCreate: false });
 	runtime.registerProvider(providerId, config);
 	const native = runtime.getProvider(providerId);
 	if (!native) throw new Error(t("无法构建接入：{providerId}", { providerId }));
-	return createProviderTransport(runtime, native, provider);
+	return createProviderTransport(runtime, native, provider, pi);
 }
 
 function asManagedApi(value: string | undefined, fallback: ApiKind): ApiKind {
@@ -198,7 +198,7 @@ export async function reconcileProvider(
 	}
 
 	const config = buildProviderConfig(provider, requestHeaderProfiles, clientHeaderCaptures);
-	const native = await buildNativeProvider(providerId, provider, config);
+	const native = await buildNativeProvider(pi, providerId, provider, config);
 	replaceManagedProviderConfig(pi, providerId, native);
 }
 

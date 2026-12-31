@@ -1,7 +1,8 @@
 // 在 Pi 已构造请求后选择传输路线；协议判断始终使用真实网关地址。
 
 import { lazyStream, type Provider } from "@earendil-works/pi-ai";
-import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { openCodeSessionHeaders } from "./presets/opencode-client-identity.ts";
 import { CODEX_CLIENT_ORIGINATOR, getCodexSessionIdentity, isCodexDynamicHeader, withCodexSessionHeaders } from "./presets/codex-client-identity.ts";
 import { mergeModelRequestHeaders, resolveClientHeaderProfile } from "./presets/client-headers.ts";
 import { completeCodexResponsesPayload } from "./openai-responses-payload.ts";
@@ -103,7 +104,7 @@ export function closeProviderSockets(provider?: Provider): void {
 	}
 }
 
-export function createProviderTransport(runtime: ModelRuntime, native: Provider, provider: StoredProvider): Provider {
+export function createProviderTransport(runtime: ModelRuntime, native: Provider, provider: StoredProvider, pi?: ExtensionAPI): Provider {
 	const endpoints = new Map(provider.models.map((model) => {
 		const api = model.api ?? provider.api;
 		const baseUrl = resolveRuntimeBaseUrl(api as ApiKind, model.baseUrl ?? provider.baseUrl);
@@ -120,6 +121,10 @@ export function createProviderTransport(runtime: ModelRuntime, native: Provider,
 		const resolved = await runtime.getAuth(model, { apiKey: options?.apiKey, env: options?.env, signal: options?.signal });
 		if (!resolved) throw new Error(t("请求认证解析失败"));
 		options = { ...options, headers: mergeModelRequestHeaders(options?.headers, resolved.auth.headers) };
+		if (provider.managed && provider.clientHeaderProfile === "opencode") {
+			// 上游显式配置优先；在协议分派前合并，WS 和 HTTP 回退复用同一快照。
+			options.headers = mergeModelRequestHeaders(openCodeSessionHeaders(pi, options.sessionId), options.headers);
+		}
 		// 请求级闭包而非按会话缓存“最后一轮”：同一会话可以并发发起多个请求。
 		const cacheAllowed = options.cacheRetention !== "none";
 		const codex = provider.managed && model.api === "openai-responses"

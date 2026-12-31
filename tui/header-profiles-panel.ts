@@ -7,7 +7,7 @@ import type { ExtensionAPI, ExtensionCommandContext, Theme } from "@earendil-wor
 import { formatUnknownError, parseStringRecordJson } from "../common.ts";
 import { t } from "../i18n.ts";
 import { deleteRequestHeaderProfileConfiguration, saveRequestHeaderProfileConfiguration } from "../header-profile-mutations.ts";
-import { CLAUDE_CODE_CLIENT_HEADERS, CODEX_CLI_CLIENT_HEADERS } from "../presets/builtin-client-headers.ts";
+import { CLAUDE_CODE_CLIENT_HEADERS, CODEX_CLI_CLIENT_HEADERS, OPENCODE_CLIENT_HEADERS } from "../presets/builtin-client-headers.ts";
 import {
 	countModelsUsingRequestHeaderProfile,
 	createRequestHeaderProfileDraft,
@@ -53,6 +53,12 @@ function getHeaderTemplates(): HeaderTemplate[] {
 			label: "ClaudeCode",
 			description: t("Anthropic 兼容端点常用的 ClaudeCode 请求头。"),
 			headers: CLAUDE_CODE_CLIENT_HEADERS,
+		},
+		{
+			id: "opencode",
+			label: "OpenCode",
+			description: t("仅复制 CLI 静态头；需要会话标识时请在接入中选 OpenCode。"),
+			headers: OPENCODE_CLIENT_HEADERS,
 		},
 		{
 			id: "empty",
@@ -337,6 +343,7 @@ export async function runHeaderProfilesPanel(pi: ExtensionAPI, ctx: ExtensionCom
 					"Built-in captures",
 					formatCaptureLine("ClaudeCode", state.clientHeaderCaptures["claude-code"]),
 					formatCaptureLine("Codex", state.clientHeaderCaptures["codex-cli"]),
+					formatCaptureLine("OpenCode", state.clientHeaderCaptures.opencode),
 					`Custom profiles: ${rows.length}`,
 				],
 				tableHeader: formatProfileTableHeader,

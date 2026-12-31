@@ -83,7 +83,7 @@ test("仅 Responses 的推荐和手选 Codex 标注会话请求头与请求体�
 test("英文提示区分 Codex 与其他请求头", async (t) => {
 	setUiLanguage("en");
 	t.after(() => setUiLanguage("zh-CN"));
-	for (const clientHeaderProfile of ["recommended", "codex-cli", "disabled", "claude-code", "custom"] as const) {
+	for (const clientHeaderProfile of ["recommended", "codex-cli", "disabled", "claude-code", "opencode", "custom"] as const) {
 		const { menu, outcome } = openEditor({ ...createResponsesDraft(), clientHeaderProfile });
 		const text = menu.render(80).join("\n");
 		if (clientHeaderProfile === "recommended" || clientHeaderProfile === "codex-cli") {

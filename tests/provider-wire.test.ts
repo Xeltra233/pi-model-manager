@@ -62,6 +62,50 @@ function provider(api: ApiKind, baseUrl: string): StoredProvider {
 	};
 }
 
+test("真实 Pi：OpenCode 四协议会话隔离，不携带 Codex 和 Claude Code 的标识", { skip: !realRuntime, timeout: 15000 }, async () => {
+	const runtime = await ModelRuntime.create({ credentials: emptyCredentials, modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
+	const pi = { registerProvider: runtime.registerNativeProvider.bind(runtime), unregisterProvider: runtime.unregisterProvider.bind(runtime) } as Parameters<typeof reconcileProvider>[0];
+	const seen: Record<string, string | string[] | undefined>[] = [];
+	let api: ApiKind = "openai-completions";
+	const server = createServer((req, res) => {
+		seen.push(req.headers);
+		res.writeHead(200, { "content-type": "text/event-stream" }).end(sse(api));
+	});
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	const id = "wire-opencode";
+	try {
+		const address = server.address();
+		assert.ok(address && typeof address !== "string");
+		for (api of ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"] as const) {
+			const config = provider(api, `http://127.0.0.1:${address.port}/v1`);
+			config.clientHeaderProfile = "opencode";
+			config.models[0]!.preferWebsockets = false;
+			await reconcileProvider(pi, id, config);
+			const model = runtime.getModel(id, config.models[0]!.id)!;
+			for (const sessionId of ["first", "first", "second"]) {
+				const result = await runtime.streamSimple(model, context, { sessionId }).result();
+				assert.equal(result.stopReason, "stop", `${api}: ${result.errorMessage}`);
+				const h = seen.at(-1)!;
+				assert.equal(h["user-agent"], "opencode/latest/2.6.6/cli");
+				assert.equal(h["x-opencode-client"], "cli");
+				assert.match(String(h["x-opencode-project"]), /^[a-f0-9]{40}$/);
+				assert.match(String(h["x-opencode-session-id"]), /^ses_[a-zA-Z0-9]{26}$/);
+				for (const key of ["x-session-affinity", "x-session-id", "x-opencode-session"]) assert.equal(h[key], h["x-opencode-session-id"]);
+				for (const key of ["originator", "x-app", "x-codex-turn-metadata", "x-parent-session-id"]) assert.equal(h[key], undefined);
+			}
+			assert.equal(seen.length, 3);
+			assert.equal(seen[0]!["x-session-id"], seen[1]!["x-session-id"]);
+			assert.notEqual(seen[1]!["x-session-id"], seen[2]!["x-session-id"]);
+			seen.length = 0;
+			unregisterManagedProvider(pi, id);
+		}
+	} finally {
+		unregisterManagedProvider(pi, id);
+		server.close();
+		await once(server, "close");
+	}
+});
 test("真实 Pi：WS 首帧 503 时保留原请求并只回退一次，同接入其他模型仍用 WS", { skip: !realRuntime, timeout: 10_000 }, async () => {
 	const calls: string[] = [];
 	const turns: { session?: string; turn?: string; payload: Record<string, unknown> }[] = [];
